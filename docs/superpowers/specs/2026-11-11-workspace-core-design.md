@@ -229,7 +229,7 @@ React, TypeScript, Tailwind, shadcn/ui, with a client generated from the OpenAPI
 5. Job detail with advisory eligibility, separate preference comparisons and candidate evidence mappings, including stale and unable-to-assess states
 6. Applications (list, detail, status history)
 
-Layout, visual tone, state wording and a per-screen state matrix are in the [UI brief](../../design/ui-brief.md). The clickable [design prototype](../../design/prototype/workspace-core.html) is a first pass and does not yet reflect the revised Profile and Eligibility behavior; see [Prototype status](../../design/ui-brief.md#prototype-status). It is a design reference, not code to reuse. This spec defines behavior; if the three disagree, this spec wins.
+Layout, visual tone, state wording and a per-screen state matrix are in the [UI brief](../../design/ui-brief.md). The clickable [design prototype](../../design/prototype/workspace-core.html) shows them; see [Prototype status](../../design/ui-brief.md#prototype-status) for known differences. It is a design reference, not code to reuse. This spec defines behavior; if the three disagree, this spec wins.
 
 ## 10. Error handling
 

@@ -169,9 +169,9 @@ Export and delete-all screens, real eligibility rules, real file parsing, mobile
 
 **File:** [prototype/workspace-core.html](prototype/workspace-core.html). A single self-contained HTML file (HTML, CSS and plain JavaScript, system fonts, no network). Open it directly in a browser.
 
-**How it was made:** generated on 2026-11-20 by OpenDesign (local Claude Code agent) from Part 1 and Part 2 of this brief, with the product-shell scope and polished fidelity. It is a design reference, not production code: the real frontend is React, TypeScript, Tailwind and shadcn/ui, built later from the approved design (see the core spec, section 9). Nothing in the prototype is saved between reloads.
+**How it was made:** generated on 2026-11-20 by OpenDesign (local Claude Code agent) from Part 1 and Part 2 of this brief, with the product-shell scope and polished fidelity. It is a design reference, not production code: the real frontend is React, TypeScript, Tailwind and shadcn/ui, built later from the approved design (see the core spec, section 9). Nothing in the prototype is saved between reloads. On 2026-11-21 OpenDesign revised the Profile screen, Eligibility rules, sample data and variants gallery to match sections 2.2, 2.6 and 2.8.
 
-**Verification so far:** the first pass passed a JavaScript syntax check, and a text search found code for the original state matrix. That check did not cover the revised Profile and Eligibility states in section 2.7.
+**Verification so far:** both versions passed a JavaScript syntax check. For the revision, OpenDesign's agent reports a headless click-through of every screen and profile variant with no script errors. A manual browser check confirmed that the Profile screen and the Graduate Business Analyst Match tab render without script errors, with the expected results. Keyboard use, contrast and narrow widths have not been checked.
 
 **Prototype states panel:** a dashed pill at the bottom-left switches model ready or no model, first run or sample data, whether the next simulated model call succeeds or fails, and the per-screen variants that cannot be reached by clicking. It exists only in the prototype. The bottom-right corner stays empty.
 
@@ -180,7 +180,7 @@ Export and delete-all screens, real eligibility rules, real file parsing, mobile
 1. **Stale fit rows** stay visible, dimmed and striped under the stale banner. The spec says a stale mapping must not appear as current support. Hide the support labels while stale, or mark each row "Previous result".
 2. **Overdue deadlines** use the stale (amber) colour. State colours are reserved for their own meaning (section 1.2), so overdue needs its own token or a neutral treatment.
 3. **Sample content:** the prototype uses fictional names ("Harbourline Bank") instead of real employers, and the duplicate warning reads accordingly.
-4. **Profile and Eligibility:** the first pass still has a Career Stage control and treats job level as a stage-based conflict. It also separates visa status into its own card and uses a potential IANG extension to illustrate a sponsorship conflict. Replace these with the confirmed profile facts and Eligibility examples in sections 2.2, 2.6 and 2.8.
+4. **No live conflict in the default sample:** with the sample profile, no job shows a Conflict. The gallery shows one, and switching the Profile variant to *Fully filled* produces a Cantonese conflict on the Junior Software Engineer job.
 5. **Colours and text:** state text uses slightly darker shades than the section 1.2 values, for readability on tinted backgrounds. Update section 1.2 if you keep them.
 
 **Not yet reviewed:** empty and error states beyond the matrix, keyboard use and contrast, and how it looks at narrow widths.
