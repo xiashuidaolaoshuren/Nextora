@@ -23,7 +23,8 @@ Next: an implementation plan for the workspace core (`/writing-plans` on the spe
 | `docs/superpowers/specs/2026-11-11-workspace-core-design.md` | **Source of truth for behavior** of sub-project 1, the workspace core. |
 | `docs/adr/` | Architecture decisions 0001 to 0006. |
 | `docs/roadmap.md` | Sub-projects 1 to 7, their order and decision gates. |
-| `docs/design/ui-brief.md` | Look, layout, state wording and per-screen state matrix. Foundations plus per-sub-project screens. |
+| `docs/design/ui-brief.md` | Foundations, plus each screen's purpose, must-show rules and UX aims; a coverage checklist for reviewing prototypes. |
+| `docs/design/prototype-notes.md` | Prototype history, verification and known gaps. Not for design tools. |
 | `docs/design/prototype/` | Generated clickable prototype (`workspace-core.html`). **Git-ignored**, local only; regenerate it from the UI brief if missing. |
 | `docs/research/` | Competitive research and the LuJie CareerKit UI digest. Background, not requirements. |
 
