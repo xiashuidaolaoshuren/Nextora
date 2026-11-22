@@ -130,7 +130,13 @@ These are not sub-projects but need attention along the way.
 - **Cost control:** log and review model cost per task; consider a cheaper model for extraction.
 - **Security:** API key handling, file upload validation, prompt-injection handling of ingested text.
 - **Backup and restore** ahead of any hosted use. The core's portable data export is not a tested backup or an import/restore workflow.
-- **Chinese interface:** deferred. Chinese job and CV text is handled from sub-project 1; a translated interface is a later addition if other users need it.
+- **Chinese interface (Hong Kong Traditional and Simplified):** a planned milestone after the core works. Chinese job and CV text is handled from sub-project 1, and the core is built for translation from the start ([ADR-0007](adr/0007-build-for-translation-ship-english-first.md), spec §9.1), so this milestone is mostly catalogs and review. To settle then:
+  - Hong Kong Traditional wording, not Taiwan wording (for example 軟件, not 軟體).
+  - Whether Simplified is produced by conversion plus human review.
+  - Human review of the right-to-work statements in each language.
+  - A Chinese glossary of the domain terms in `CONTEXT.md`.
+  - Whether model-written notes follow the interface language (planned: yes, quotes stay verbatim).
+  - Whether to bring Simplified forward if non-local students prove to be the first segment (the research treats that as an unproven inference).
 
 ## Parked ideas
 

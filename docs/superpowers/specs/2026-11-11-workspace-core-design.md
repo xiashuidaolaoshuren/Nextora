@@ -24,7 +24,7 @@ The first user is the author. The product is designed so that other users can be
 | AI provider | Provider-agnostic gateway, Claude as default |
 | Work Permission | Hong Kong first; self-reported separately from permanent residency and visa status |
 | Graduate-program checks | Explicit graduation windows and mandatory caps on total full-time work experience; no Career Stage label |
-| Interface language | English only in this spec |
+| Interface language | English only in this spec, but built for translation from the start (§9.1). Hong Kong Traditional and Simplified Chinese interfaces are a planned next milestone. See ADR-0007 |
 | Job text language | English and Chinese job descriptions and CVs are handled |
 
 ## 3. Scope
@@ -39,7 +39,7 @@ The first user is the author. The product is designed so that other users can be
 6. Application tracker
 7. LLM gateway
 
-**Out of scope** (separate specs or later): tailored CV and cover-letter generation, CV comparison and diffing, browser extension, job discovery and source adapters, digests and alerts, form autofill, interview preparation and mock interviews, sign-in and multi-user accounts, billing, Chinese interface.
+**Out of scope** (separate specs or later): tailored CV and cover-letter generation, CV comparison and diffing, browser extension, job discovery and source adapters, digests and alerts, form autofill, interview preparation and mock interviews, sign-in and multi-user accounts, billing, Chinese interface translations (the groundwork in §9.1 is in scope).
 
 ## 4. Principles
 
@@ -229,7 +229,20 @@ React, TypeScript, Tailwind, shadcn/ui, with a client generated from the OpenAPI
 5. Job detail with advisory eligibility, separate preference comparisons and candidate evidence mappings, including stale and unable-to-assess states
 6. Applications (list, detail, status history)
 
-Layout, visual tone, state wording and a per-screen state matrix are in the [UI brief](../../design/ui-brief.md). The clickable [design prototype](../../design/prototype/workspace-core.html) shows them; see [Prototype status](../../design/ui-brief.md#prototype-status) for known differences. It is a design reference, not code to reuse. This spec defines behavior; if the three disagree, this spec wins.
+Layout, visual tone, per-screen rules and a coverage checklist are in the [UI brief](../../design/ui-brief.md). The clickable [design prototype](../../design/prototype/workspace-core.html) shows them; see the [prototype notes](../../design/prototype-notes.md) for known differences. It is a design reference, not code to reuse. This spec defines behavior; if the three disagree, this spec wins.
+
+### 9.1 Built for translation
+
+Only English ships in this spec, but the interface is built so adding a language needs no code changes beyond a new message catalog (ADR-0007).
+
+1. **Every user-visible string comes from a message catalog**, including labels, errors, empty states, disclosure lines and the right-to-work statements. No string literal is rendered directly.
+2. **Whole messages, not fragments.** A sentence is one message with named placeholders, never concatenated pieces, because word order differs in Chinese. Plurals and counts use the message format's plural rules.
+3. **The backend sends codes, not display text.** Errors carry a machine-readable `code` (§8); eligibility checks, states and statuses return enumerated values. The frontend turns them into text. Display text the backend produces itself (for example model-written notes, see below) is the only exception.
+4. **Locale-aware formatting** for dates, numbers and currency, with Hong Kong as the default region. Dates stay absolute.
+5. **The locale is a client setting** (stored in the browser, defaulting to the browser's language, falling back to English). It is not a profile fact and never changes stored data.
+6. **Original text is never converted.** Job text, CV text and quotes stay exactly as stored (principle 6). A Traditional Chinese job ad stays Traditional in a Simplified Chinese interface, so quote verification and highlighting keep working. Converting between scripts is out of scope.
+7. **Model-written text.** Notes written by the model (Evidence Fit notes, extraction explanations) follow the interface locale once Chinese exists. Source quotes always stay verbatim from the original, whatever the locale. In this spec the prompts ask for English.
+8. **Layout tolerates longer and CJK text.** Do not rely on fixed widths or on word-based truncation; tests render the longest messages.
 
 ## 10. Error handling
 
@@ -268,6 +281,7 @@ Follows the project's test-first rule for new behavior.
 - **Graduation and experience:** test a newer master's versus an older bachelor's, both with and without a degree level in the Job condition; expected dates accepted by the Job versus a completed-graduation requirement; an explicit reference date versus a date-of-assessment fallback across a day boundary; a month-only date that straddles the cutoff; an inclusive experience cap; and an incomparable experience scope.
 - **Privacy and lifecycle:** assert upload, paste and input edits make no provider calls; each explicit provider action sends only its needed inputs. Test duplicate warnings without blocking, independent jobs and multiple attempts, submitted CV pinning, archive and deletion markers, evidence survival, corrected job fields, and portable export without a restore promise.
 - **Fit failures and freshness:** invalid, foreign or unconfirmed citations yield `unable_to_assess`, not `none`; empty inputs and provider errors do not fabricate a fit result. Withdraw an Evidence Item while a request is in flight and verify the obsolete response is discarded without replacing a newer result or triggering a rerun. Verify that changing a job condition updates the local check without a provider call.
+- **Translation readiness:** a check fails the build if the frontend renders a string literal outside the catalog, or if a message in one catalog is missing from another; render the longest messages and a pseudo-locale to catch fixed widths; verify that an error `code` or eligibility state renders from the catalog and that the backend returns no display text for them.
 - **Ownership:** test with two candidates even though the UI exposes only one. An Application referencing the other candidate's CV fails like a missing reference and leaves neither an Application nor a history event.
 - **Application history:** simulate a lost response after marking Applied, a subsequent move to Interviewing, then a retry of the first action. Verify the retry reports Interviewing without adding an event. Verify a new action from the old view makes no change, and a persistence failure cannot save a status change without its event or vice versa.
 - **Deletion recovery:** interrupt cleanup after deletion is accepted. Verify that restart resumes cleanup, that pending content is inaccessible and omitted from export, and that completion waits for both the file and extracted text to be removed. A late provider reply creates no Suggested Evidence; the history marker and independently confirmed evidence survive.
@@ -298,6 +312,8 @@ These are facts or choices not settled during design. They must be resolved in p
 5. **Extraction-quality set.** Which postings, and under what terms, are kept as test data.
 6. **Portable export format and deletion details.** Choose formats and minimal CV deletion-marker fields; restore/import is not in scope.
 7. **Preference and language comparisons.** Define conservative comparable values and unknown cases for the initial rule set; do not introduce a fit band.
+8. **Translation library.** Choose the message-catalog library and message format for the React app, and how the catalog check in §12 runs. Confirm current options at planning time.
+9. **Chinese milestone details** (not needed for this spec): Hong Kong Traditional wording versus Taiwan wording, whether Simplified is produced by conversion plus review, and who reviews the right-to-work statements. See the roadmap.
 
 ## 15. What comes next
 

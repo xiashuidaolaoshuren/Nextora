@@ -9,7 +9,7 @@
 
 - **Behavior lives in the specs.** This brief says what each screen is for, which rules it must make visible, and what good looks like. If it disagrees with a spec, the spec wins and this brief is fixed.
 - **Each screen has three parts.** *Purpose:* what the Candidate gets done there. *Must:* rules from the spec that the design has to show; they are not negotiable. *Aim:* experience goals to design toward. Everything else, including layout, controls, component choice and wording, is the designer's call.
-- **Fixed text** is limited to the strings marked *fixed* in section 1.5. Other wording is free, but must follow the tone in section 1.1 and the state wording rules in section 1.4.
+- **Fixed text** is limited to the strings marked *fixed* in section 1.5. Other wording is free, but must follow the tone in section 1.1 and the state wording rules in section 1.4. Write each message as a whole sentence, not pieces joined in code, so it can be translated (spec §9.1).
 - **The coverage checklist** (section 2.7) is for reviewing a generated prototype, not a layout instruction.
 - It never defines data fields or API shapes.
 - To brief a design tool, give it Part 1 plus one section of Part 2.
@@ -48,7 +48,8 @@ State colours are semantic. They are never used for decoration or for anything o
 - **Always visible:** where data lives and the model status, for example "Stored on this computer · Claude ready", or that no model is set up, AI actions are off and everything else works.
 - **Page header:** title and a one-line description; the primary action is easy to find.
 - **The bottom-right corner is kept empty.** It is reserved for the later agent.
-- Out of the shell: language switch (English only), recycle bin (Archive and permanent delete cover it), charts and conversion rates.
+- **Language:** English only for now, so no language switch is shown. The design is made for translation (spec §9.1): leave room for a switch in the sidebar footer or a settings page later, never in the bottom-right corner, and let text grow, including Chinese, without breaking layouts.
+- Out of the shell: recycle bin (Archive and permanent delete cover it), charts and conversion rates.
 
 ## 1.4 State semantics
 

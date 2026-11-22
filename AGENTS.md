@@ -12,7 +12,7 @@ The first user is the author, working solo over about six months. The design kee
 
 **Documentation and design only. There is no application code yet.**
 
-Done: competitive research, workspace core spec, domain language, six ADRs, roadmap, UI brief and a clickable design prototype.
+Done: competitive research, workspace core spec, domain language, seven ADRs, roadmap, UI brief and a clickable design prototype.
 Next: an implementation plan for the workspace core (`/writing-plans` on the spec), then the build.
 
 ## Where things are
@@ -21,7 +21,7 @@ Next: an implementation plan for the workspace core (`/writing-plans` on the spe
 |---|---|
 | `CONTEXT.md` | Domain language (Candidate, Job, Application, Evidence Item, Evidence Fit, and so on). Use these terms exactly. |
 | `docs/superpowers/specs/2026-11-11-workspace-core-design.md` | **Source of truth for behavior** of sub-project 1, the workspace core. |
-| `docs/adr/` | Architecture decisions 0001 to 0006. |
+| `docs/adr/` | Architecture decisions 0001 to 0007. |
 | `docs/roadmap.md` | Sub-projects 1 to 7, their order and decision gates. |
 | `docs/design/ui-brief.md` | Foundations, plus each screen's purpose, must-show rules and UX aims; a coverage checklist for reviewing prototypes. |
 | `docs/design/prototype-notes.md` | Prototype history, verification and known gaps. Not for design tools. |
@@ -48,6 +48,7 @@ These come from the spec and ADRs. If a change seems to need breaking one, stop 
 6. **Every user-owned record carries `user_id`**, resolved through one `CurrentUser` seam. Cross-candidate references fail as if the record did not exist.
 7. **Original job text and CV files are stored unchanged** until the user deletes them.
 8. **Every action is a backend operation**, reachable through the public API, because an agent will be added later (spec section 15.1).
+9. **Built for translation.** English only ships, but every user-visible string comes from a message catalog as a whole message, the backend sends codes not display text, and original job and CV text is never converted between scripts. (ADR-0007, spec section 9.1)
 
 ## How to work here
 
