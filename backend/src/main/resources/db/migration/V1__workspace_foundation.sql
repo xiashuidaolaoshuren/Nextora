@@ -1,0 +1,18 @@
+CREATE TABLE candidate (
+    id UUID PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE workspace_state (
+    user_id UUID PRIMARY KEY REFERENCES candidate (id) ON DELETE CASCADE,
+    epoch BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO candidate (id)
+VALUES ('00000000-0000-4000-8000-000000000001'::uuid);
+
+INSERT INTO workspace_state (user_id, epoch)
+VALUES ('00000000-0000-4000-8000-000000000001'::uuid, 1);

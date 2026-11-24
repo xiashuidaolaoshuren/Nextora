@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: nextora-workspace
+  mvc:
+    problemdetails:
+      enabled: true
+    throw-exception-if-no-handler-found: true
+    static-path-pattern: /assets/**
+  web:
+    resources:
+      add-mappings: false
+
+nextora:
+  local-user-id: ${NEXTORA_LOCAL_USER_ID:00000000-0000-4000-8000-000000000001}
+  static-index: classpath:/static/index.html

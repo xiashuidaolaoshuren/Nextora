@@ -1,0 +1,71 @@
+openapi: 3.0.3
+info:
+  title: Nextora Workspace API
+  version: 0.0.1
+servers:
+  - url: /api/v1
+paths:
+  /workspace:
+    get:
+      operationId: getWorkspace
+      responses:
+        '200':
+          description: Workspace status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceStatus'
+  /openapi.yaml:
+    get:
+      operationId: getOpenApiDocument
+      responses:
+        '200':
+          description: OpenAPI document
+          content:
+            application/yaml:
+              schema:
+                type: string
+components:
+  schemas:
+    WorkspaceStatus:
+      type: object
+      required:
+        - storage
+        - model
+        - disclosureVersion
+      properties:
+        storage:
+          type: string
+        model:
+          $ref: '#/components/schemas/ModelStatus'
+        disclosureVersion:
+          type: integer
+    ModelStatus:
+      type: object
+      required:
+        - available
+      properties:
+        available:
+          type: boolean
+        provider:
+          type: string
+        model:
+          type: string
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        instance:
+          type: string
