@@ -1,0 +1,4 @@
+{
+  "shell.brand": "Nextora",
+  "shell.count": "{count, plural, one {# Stelle}"
+}

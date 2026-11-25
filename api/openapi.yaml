@@ -15,6 +15,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkspaceStatus'
+        default:
+          $ref: '#/components/responses/Problem'
   /openapi.yaml:
     get:
       operationId: getOpenApiDocument
@@ -25,7 +27,16 @@ paths:
             application/yaml:
               schema:
                 type: string
+        default:
+          $ref: '#/components/responses/Problem'
 components:
+  responses:
+    Problem:
+      description: Problem Details with a machine-readable code
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
     WorkspaceStatus:
       type: object

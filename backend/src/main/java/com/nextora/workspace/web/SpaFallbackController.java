@@ -21,7 +21,7 @@ public class SpaFallbackController {
         this.indexHtml = indexHtml;
     }
 
-    @GetMapping({"/", "/jobs/**", "/applications/**", "/profile/**"})
+    @GetMapping({"/", "/jobs/**", "/applications/**", "/evidence/**", "/cvs/**", "/profile/**"})
     public ResponseEntity<String> spa() throws IOException {
         if (!indexHtml.exists()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();

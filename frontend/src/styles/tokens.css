@@ -1,0 +1,71 @@
+/* Ported from the OpenDesign workspace-core prototype `:root` block (no separate tokens.css exists there). */
+:root {
+  --surface: #faf8f5;
+  --surface-sidebar: #f2efea;
+  --card: #ffffff;
+  --border: #e6e1da;
+  --border-strong: #d3cbc0;
+  --ink: #1f1d1a;
+  --ink-muted: #6b655d;
+  --ink-faint: #8f887f;
+  --accent: #2b2723;
+  --accent-hover: #46403a;
+  --on-accent: #ffffff;
+  --hover: #f5f2ee;
+  --hl: #ffefa8;
+  --hl-edge: #c9a227;
+  --focus: #476a8c;
+
+  /* state fills + ink variants darkened for >=4.5:1 small text on tints */
+  --pass: #2f7d5b;
+  --pass-ink: #276a4d;
+  --pass-tint: #e6f2ec;
+  --conflict: #b4435a;
+  --conflict-ink: #a13a50;
+  --conflict-tint: #f8e7eb;
+  --unknown: #6b655d;
+  --unknown-ink: #5e5850;
+  --unknown-tint: #eeebe6;
+  --stale: #a8660f;
+  --stale-ink: #8a520a;
+  --stale-tint: #fbefd9;
+  --pending: #476a8c;
+  --pending-ink: #3e5e7d;
+  --pending-tint: #e7eef5;
+  --transfer: #2c7a7b;
+  --transfer-ink: #256667;
+  --transfer-tint: #e3f1f1;
+
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Songti TC",
+    "PMingLiU", Georgia, serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", "PingFang HK",
+    "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-body: 14px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 20px;
+  --fs-title: 30px;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+  --s12: 48px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --shadow-pop: 0 12px 32px rgba(31, 29, 26, 0.12), 0 2px 6px rgba(31, 29, 26, 0.06);
+  --dur-fast: 160ms;
+  --dur: 220ms;
+  --dur-exit: 150ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
+  --sidebar-w: 236px;
+}

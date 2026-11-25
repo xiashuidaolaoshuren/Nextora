@@ -1,0 +1,4 @@
+{
+  "shell.greeting": "Hallo {nom}",
+  "shell.count": "Stellen: {count}"
+}

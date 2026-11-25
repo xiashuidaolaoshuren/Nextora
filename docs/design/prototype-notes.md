@@ -31,3 +31,14 @@ Open:
 5. **In-place right-to-work answer** offers all four "can work now" answers even when the saved situation is c (employer must apply); choosing "without restrictions" then shows the three answers separately. Allowed by the spec, but worth a look.
 
 Fixed in the goal-based revision: stale fit rows now read "Previous result"; overdue deadlines no longer use the stale colour; the default sample shows a quoted Conflict (Data Analyst, English). Fictional employers ("Harbourline Bank") are kept on purpose.
+
+## Shell built in T2 (2026-11-25)
+
+The browser shell ports the prototype's brand, two-group navigation, always-visible storage and model status, page header, banner, empty-state and tag primitives, with its layout values and tokens. These prototype elements were deliberately left out of T2 because the behaviour behind them does not exist yet:
+
+- the setup checklist (needs the Profile, CVs and Evidence screens);
+- the Evidence "to review" count in the navigation;
+- the prototype-only sample-data panel and reset controls;
+- search, tables and the Jobs and Applications screens themselves (T3-F onward).
+
+The sidebar status line now reads the workspace response: "Claude ready" was hard-coded in the prototype, so it appears only when the backend reports an available provider.

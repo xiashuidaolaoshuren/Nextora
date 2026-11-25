@@ -1,0 +1,65 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useState } from 'react'
+import { IntlProvider } from 'react-intl'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { ApplicationsPage } from '../features/applications/ApplicationsPage'
+import { CVsPage } from '../features/cvs/CVsPage'
+import { EvidencePage } from '../features/evidence/EvidencePage'
+import { JobsPage } from '../features/jobs/JobsPage'
+import { ProfilePage } from '../features/profile/ProfilePage'
+import en from '../i18n/catalogs/en.json'
+import { formattingLocale, LOCALE_STORAGE_KEY, resolveLocale } from '../i18n/locale'
+import { messagesFor } from '../i18n/messages'
+import { pseudoLocalize } from '../i18n/pseudo'
+import { AppShell } from './AppShell'
+import { NotFoundPage } from './NotFoundPage'
+
+function readStoredLocale(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(LOCALE_STORAGE_KEY) ?? null
+  } catch {
+    return null
+  }
+}
+
+function initialLocale(): string {
+  const fromQuery = new URLSearchParams(globalThis.location?.search ?? '').get('locale')
+  return resolveLocale({
+    stored: fromQuery ?? readStoredLocale(),
+    navigatorLanguages: globalThis.navigator?.languages ?? [],
+  })
+}
+
+export function App() {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }),
+  )
+  const [locale] = useState(initialLocale)
+  const [messages] = useState(() =>
+    messagesFor(locale, { 'en-XA': pseudoLocalize(en) }),
+  )
+
+  return (
+    <QueryClientProvider client={client}>
+      <IntlProvider
+        locale={formattingLocale(locale)}
+        defaultLocale="en"
+        messages={messages}
+      >
+        <BrowserRouter>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<JobsPage />} />
+              <Route path="jobs/*" element={<JobsPage />} />
+              <Route path="applications/*" element={<ApplicationsPage />} />
+              <Route path="evidence/*" element={<EvidencePage />} />
+              <Route path="cvs/*" element={<CVsPage />} />
+              <Route path="profile/*" element={<ProfilePage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </IntlProvider>
+    </QueryClientProvider>
+  )
+}
