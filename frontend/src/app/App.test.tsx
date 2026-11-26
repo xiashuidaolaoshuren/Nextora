@@ -33,6 +33,52 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('document title and language', () => {
+  it('titles each page with its name and the brand', async () => {
+    renderAt('/evidence')
+    await screen.findByRole('heading', { level: 1, name: en['evidence.title'] })
+    expect(document.title).toBe('Evidence · Nextora')
+  })
+
+  it('updates the title when navigating to another page', async () => {
+    renderAt('/profile')
+    await screen.findByRole('heading', { level: 1, name: en['profile.title'] })
+    expect(document.title).toBe('Profile · Nextora')
+  })
+
+  it('titles the not-found page', async () => {
+    renderAt('/nope')
+    await screen.findByRole('heading', { level: 1, name: en['notFound.title'] })
+    expect(document.title).toBe('Page not found · Nextora')
+  })
+
+  it('titles pseudo-locale pages in the pseudo-locale', async () => {
+    renderAt('/profile?locale=en-XA')
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.title.startsWith('[')).toBe(true)
+  })
+
+  it('sets the document language to the English default', async () => {
+    renderAt('/')
+    await screen.findByRole('heading', { level: 1, name: en['jobs.title'] })
+    expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('sets the document language to the chosen locale', async () => {
+    renderAt('/profile?locale=en-XA')
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.documentElement.lang).toBe('en-XA')
+  })
+})
+
+describe('focus after dismissing the disclosure', () => {
+  it('moves focus to the page area', async () => {
+    renderAt('/')
+    fireEvent.click(await screen.findByRole('button', { name: en['disclosure.dismiss'] }))
+    expect(document.activeElement?.tagName).toBe('MAIN')
+  })
+})
+
 describe('App navigation', () => {
   it('groups Workflow and Your records links, with Jobs current at the root', async () => {
     renderAt('/')

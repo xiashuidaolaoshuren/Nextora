@@ -20,7 +20,7 @@ function storeDismissed(version: string) {
   }
 }
 
-export function Disclosure() {
+export function Disclosure({ onDismissed }: { onDismissed?: () => void }) {
   const t = useT()
   const { data } = useWorkspace()
   const [dismissed, setDismissed] = useState(() => readDismissed())
@@ -48,6 +48,7 @@ export function Disclosure() {
         onClick={() => {
           storeDismissed(version)
           setDismissed(version)
+          onDismissed?.()
         }}
       >
         {t('disclosure.dismiss')}

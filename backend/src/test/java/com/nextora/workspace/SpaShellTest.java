@@ -49,6 +49,47 @@ class SpaShellTest {
     }
 
     @Test
+    void unknownPageGetsShellWithNotFoundStatus() {
+        for (String route : new String[]{"/nope", "/nope/deeper/still"}) {
+            assertThatThrownBy(() -> client().get()
+                            .uri(route)
+                            .accept(MediaType.TEXT_HTML)
+                            .retrieve()
+                            .toEntity(String.class))
+                    .as(route)
+                    .isInstanceOf(RestClientResponseException.class)
+                    .satisfies(ex -> {
+                        var response = (RestClientResponseException) ex;
+                        assertThat(response.getStatusCode().value()).isEqualTo(404);
+                        assertThat(response.getResponseBodyAsString()).contains("shell-probe");
+                    });
+        }
+    }
+
+    @Test
+    void nonPageRequestsStayPlain404() {
+        record Probe(String uri, MediaType accept) {}
+        for (var probe : new Probe[]{
+                new Probe("/assets/missing.js", MediaType.TEXT_HTML),
+                new Probe("/favicon.ico", MediaType.parseMediaType("image/*")),
+                new Probe("/nope", MediaType.APPLICATION_JSON),
+                new Probe("/logo.png", MediaType.TEXT_HTML)}) {
+            assertThatThrownBy(() -> client().get()
+                            .uri(probe.uri())
+                            .accept(probe.accept())
+                            .retrieve()
+                            .toEntity(String.class))
+                    .as(probe.uri())
+                    .isInstanceOf(RestClientResponseException.class)
+                    .satisfies(ex -> {
+                        var response = (RestClientResponseException) ex;
+                        assertThat(response.getStatusCode().value()).isEqualTo(404);
+                        assertThat(response.getResponseBodyAsString()).doesNotContain("shell-probe");
+                    });
+        }
+    }
+
+    @Test
     void apiRoutesStayProblems() {
         var workspace = client().get().uri("/api/v1/workspace").retrieve().toEntity(String.class);
         assertThat(workspace.getStatusCode().value()).isEqualTo(200);

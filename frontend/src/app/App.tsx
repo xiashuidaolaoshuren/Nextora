@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IntlProvider } from 'react-intl'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ApplicationsPage } from '../features/applications/ApplicationsPage'
@@ -38,6 +38,10 @@ export function App() {
   const [messages] = useState(() =>
     messagesFor(locale, { 'en-XA': pseudoLocalize(en) }),
   )
+
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
 
   return (
     <QueryClientProvider client={client}>

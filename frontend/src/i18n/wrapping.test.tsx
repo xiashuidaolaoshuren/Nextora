@@ -28,6 +28,12 @@ describe('long, pseudo and CJK text', () => {
     })
   }
 
+  it('sizes the sidebar row to its content on phones, leaving no empty band', () => {
+    const phone = shellCss.slice(shellCss.indexOf('@media (max-width: 900px)'))
+    const appRule = ruleBody(phone, '.app')
+    expect(appRule).toMatch(/grid-template-rows:\s*auto\s+1fr/)
+  })
+
   it('renders the shell in the pseudo locale without truncation helpers', async () => {
     vi.stubGlobal(
       'fetch',

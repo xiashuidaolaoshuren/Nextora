@@ -54,6 +54,61 @@ test('model status is truthful with no provider key', async ({ page }) => {
   ).toBeVisible()
 })
 
+test('an unknown address shows the app not-found page with status 404', async ({ page }) => {
+  const response = await page.goto('/nope')
+  expect(response?.status()).toBe(404)
+  await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible()
+  await page.getByRole('link', { name: 'Go to Jobs' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+})
+
+test('each page sets the tab title to its name and the brand', async ({ page }) => {
+  await page.goto('/evidence')
+  await expect(page).toHaveTitle('Evidence · Nextora')
+  await page.goto('/nope')
+  await expect(page).toHaveTitle('Page not found · Nextora')
+})
+
+test('the document language follows the chosen locale', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await page.goto('/?locale=en-XA')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-XA')
+})
+
+test('focus stays in the page after dismissing the disclosure', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Got it' }).click()
+  await expect(page.locator('main')).toBeFocused()
+})
+
+test('the page does not request a favicon file', async ({ page }) => {
+  const favicon: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/favicon.ico') {
+      favicon.push(request.url())
+    }
+  })
+  await page.goto('/')
+  await dismissDisclosureIfShown(page)
+  await page.waitForLoadState('networkidle')
+  expect(favicon).toEqual([])
+})
+
+test('on phones the sidebar sits directly above the page with no empty band', async ({ page }) => {
+  const width = page.viewportSize()?.width ?? 0
+  test.skip(width > 900, 'phone layout only')
+  await page.goto('/')
+  await dismissDisclosureIfShown(page)
+  const gap = await page.evaluate(() => {
+    const sidebar = document.querySelector('.sidebar')?.getBoundingClientRect()
+    const main = document.querySelector('.main')?.getBoundingClientRect()
+    return sidebar && main ? main.top - sidebar.bottom : Number.NaN
+  })
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(16)
+})
+
 test('no horizontal overflow and an empty bottom-right corner', async ({ page }) => {
   for (const path of ['/', '/?locale=en-XA', '/evidence']) {
     await page.goto(path)

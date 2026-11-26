@@ -1,5 +1,6 @@
 {
   "shell.brand": "Nextora",
+  "shell.documentTitle": "{page} · {brand}",
   "shell.nav.sidebarLabel": "Sidebar",
   "shell.nav.mainLabel": "Main",
   "shell.nav.groupWorkflow": "Workflow",
