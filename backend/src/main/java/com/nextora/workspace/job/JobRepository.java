@@ -37,6 +37,20 @@ public class JobRepository {
         return count != null && count > 0;
     }
 
+    Optional<JobSummary> findSummary(UUID userId, UUID jobId) {
+        return jdbc.sql(
+                        """
+                                SELECT id, title, hiring_company, poster_name, poster_type, district, work_mode,
+                                       salary_min_hkd_monthly, salary_max_hkd_monthly, deadline, employment_type,
+                                       experience_level, status, created_at, updated_at
+                                FROM job WHERE user_id = :u AND id = :id
+                                """)
+                .param("u", userId)
+                .param("id", jobId)
+                .query((rs, rowNum) -> toSummary(rs))
+                .optional();
+    }
+
     List<JobSummary> listSummaries(UUID userId) {
         return jdbc.sql(
                         """
@@ -69,6 +83,20 @@ public class JobRepository {
             stmt = stmt.param("exclude", excludeJobId);
         }
         return stmt.query((rs, rowNum) -> toSummary(rs)).list();
+    }
+
+    void deleteOwned(UUID userId, UUID jobId) {
+        try {
+            jdbc.sql("DELETE FROM job WHERE user_id = :u AND id = :id")
+                    .param("u", userId)
+                    .param("id", jobId)
+                    .update();
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("application_job_fk")) {
+                throw new com.nextora.workspace.common.api.ConflictException("JOB_HAS_APPLICATIONS");
+            }
+            throw ex;
+        }
     }
 
     Optional<Job> findFull(UUID userId, UUID jobId) {
@@ -174,7 +202,7 @@ public class JobRepository {
         }
     }
 
-    void updateScalarsAndOrigins(
+    int updateScalarsAndOrigins(
             UUID userId,
             UUID jobId,
             String title,
@@ -214,7 +242,7 @@ public class JobRepository {
                 .param("xl", experienceLevel)
                 .param("origins", writeOrigins(fieldOrigins))
                 .param("rev", requirementsRevision);
-        stmt.update();
+        return stmt.update();
     }
 
     void deleteRequirements(UUID userId, UUID jobId) {

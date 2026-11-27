@@ -36,6 +36,28 @@ public class ProblemMapper {
                 HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", request.getRequestURI(), ex.errors());
     }
 
+    @ExceptionHandler(ForbiddenInteractionException.class)
+    public ResponseEntity<ApiProblem> forbidden(HttpServletRequest request) {
+        return validationOrProblem(
+                HttpStatus.FORBIDDEN, "INTERACTION_REQUIRED", request.getRequestURI(), null);
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiProblem> conflict(ConflictException ex, HttpServletRequest request) {
+        var body = new ApiProblem(
+                "about:blank",
+                HttpStatus.CONFLICT.getReasonPhrase(),
+                HttpStatus.CONFLICT.value(),
+                ex.code(),
+                request.getRequestURI(),
+                null,
+                ex.currentStatus(),
+                ex.statusRevision());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(body);
+    }
+
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<?> notFound(Exception ex, HttpServletRequest request) throws IOException {
         String path = request.getRequestURI();

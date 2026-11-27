@@ -121,6 +121,215 @@ paths:
                 $ref: '#/components/schemas/Job'
         default:
           $ref: '#/components/responses/Problem'
+    delete:
+      operationId: removeJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Action-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Confirmation-Token
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Job removed
+        '409':
+          description: Confirmation missing or the Job has applications
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications:
+    get:
+      operationId: listApplications
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - deadline_asc
+              - deadline_desc
+      responses:
+        '200':
+          description: Application attempts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApplicationRequest'
+      responses:
+        '201':
+          description: Created application attempt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications/{id}:
+    get:
+      operationId: getApplication
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Application attempt with the current Job summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications/{id}/status-actions:
+    post:
+      operationId: applyApplicationStatusAction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusActionRequest'
+      responses:
+        '200':
+          description: Applied, replayed or no-op acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusActionResult'
+        '409':
+          description: STATUS_STALE, ACTION_ID_CONFLICT or CONFIRMATION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /confirmations/session:
+    get:
+      operationId: startConfirmationSession
+      parameters:
+        - name: X-Nextora-Interaction
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - browser
+      responses:
+        '200':
+          description: CSRF token for the local browser session
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - csrfToken
+                properties:
+                  csrfToken:
+                    type: string
+        '403':
+          description: Not a same-origin browser interaction
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /confirmations:
+    post:
+      operationId: issueConfirmation
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmationRequest'
+      responses:
+        '200':
+          description: Short-lived confirmation token
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - confirmationToken
+                properties:
+                  confirmationToken:
+                    type: string
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications/{id}/events:
+    get:
+      operationId: listApplicationEvents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Append-only status transitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApplicationEvent'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
   responses:
     Problem:
@@ -176,6 +385,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FieldError'
+        currentStatus:
+          type: string
+        statusRevision:
+          type: integer
+          format: int64
     FieldError:
       type: object
       required:
@@ -409,3 +623,187 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/JobSummary'
+    CreateApplicationRequest:
+      type: object
+      required:
+        - jobId
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        submittedCvVersionId:
+          type: string
+          format: uuid
+          nullable: true
+    Application:
+      type: object
+      required:
+        - id
+        - jobId
+        - job
+        - status
+        - statusRevision
+        - appliedAt
+        - submittedCvVersionId
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        job:
+          $ref: '#/components/schemas/JobSummary'
+        status:
+          type: string
+        statusRevision:
+          type: integer
+          format: int64
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        appliedAt:
+          type: string
+          format: date-time
+          nullable: true
+        submittedCvVersionId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    StatusActionRequest:
+      type: object
+      required:
+        - actionId
+        - expectedStatusRevision
+        - toStatus
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        expectedStatusRevision:
+          type: integer
+          format: int64
+        toStatus:
+          type: string
+          enum:
+            - saved
+            - preparing
+            - applied
+            - interviewing
+            - offer
+            - rejected
+            - withdrawn
+        note:
+          type: string
+          nullable: true
+        confirmationToken:
+          type: string
+          nullable: true
+    StatusActionResult:
+      type: object
+      required:
+        - actionId
+        - eventId
+        - replayed
+        - currentStatus
+        - statusRevision
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+          nullable: true
+        replayed:
+          type: boolean
+        currentStatus:
+          type: string
+        statusRevision:
+          type: integer
+          format: int64
+    ConfirmationRequest:
+      type: object
+      required:
+        - purpose
+        - resourceId
+        - actionId
+        - intent
+      properties:
+        purpose:
+          type: string
+          enum:
+            - application_applied
+            - job_remove
+        resourceId:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          format: uuid
+        expectedRevision:
+          type: integer
+          format: int64
+          nullable: true
+        intent:
+          type: object
+          required:
+            - toStatus
+          properties:
+            toStatus:
+              type: string
+            note:
+              type: string
+              nullable: true
+    ApplicationEvent:
+      type: object
+      required:
+        - id
+        - applicationId
+        - actionId
+        - fromStatus
+        - toStatus
+        - occurredAt
+        - statusRevision
+      properties:
+        id:
+          type: string
+          format: uuid
+        applicationId:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          format: uuid
+        fromStatus:
+          type: string
+        toStatus:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        note:
+          type: string
+          nullable: true
+        statusRevision:
+          type: integer
+          format: int64

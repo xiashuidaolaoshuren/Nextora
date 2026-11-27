@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static com.nextora.workspace.job.JobDtos.*;
@@ -29,6 +30,13 @@ public class JobService {
 
     public List<JobSummary> list() {
         return repository.listSummaries(currentUser.userId());
+    }
+
+    public Optional<JobSummary> summary(UUID jobId) {
+        if (jobId == null) {
+            return Optional.empty();
+        }
+        return repository.findSummary(currentUser.userId(), jobId);
     }
 
     public Job find(UUID jobId) {
@@ -78,11 +86,12 @@ public class JobService {
 
     public Job patch(UUID jobId, PatchJobRequest request) {
         UUID userId = currentUser.userId();
-        Job current = repository.findFull(userId, jobId).orElseThrow(ResourceNotFoundException::new);
-        JobFields currentFields = toFields(current);
-        JobFieldValidator.validatePatch(request, currentFields);
 
         return ownerWorkGate.inOwnerTransaction(() -> {
+            // Read and merge under the owner gate so a concurrent removal cannot interleave.
+            Job current = repository.findFull(userId, jobId).orElseThrow(ResourceNotFoundException::new);
+            JobFields currentFields = toFields(current);
+            JobFieldValidator.validatePatch(request, currentFields);
             JobFields merged =
                     request.fields().isDefined()
                             ? mergePatchScalars(currentFields, request.fields().value())
@@ -101,7 +110,7 @@ public class JobService {
                     repository.insertLanguageBatch(userId, jobId, request.languageRequirements().value());
                 }
             }
-            repository.updateScalarsAndOrigins(
+            int updated = repository.updateScalarsAndOrigins(
                     userId,
                     jobId,
                     merged.title(),
@@ -117,6 +126,9 @@ public class JobService {
                     merged.experienceLevel(),
                     origins,
                     revision);
+            if (updated == 0) {
+                throw new ResourceNotFoundException();
+            }
             return repository.findFull(userId, jobId).orElseThrow();
         });
     }

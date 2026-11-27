@@ -1,0 +1,39 @@
+package com.nextora.workspace.common.approval;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.UUID;
+
+/** Versioned canonical encoding of an approved intent; never includes the token or transport data. */
+public final class IntentFingerprint {
+
+    private IntentFingerprint() {}
+
+    public static String applied(UUID applicationId, UUID actionId, long expectedRevision, String note) {
+        return sha256(
+                "v1|application_applied|"
+                        + applicationId
+                        + "|"
+                        + actionId
+                        + "|"
+                        + expectedRevision
+                        + "|applied|"
+                        + (note == null ? "" : note));
+    }
+
+    public static String jobRemove(UUID jobId, UUID actionId) {
+        return sha256("v1|job_remove|" + jobId + "|" + actionId);
+    }
+
+    private static String sha256(String canonical) {
+        try {
+            return HexFormat.of()
+                    .formatHex(
+                            MessageDigest.getInstance("SHA-256")
+                                    .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

@@ -21,10 +21,12 @@ import static com.nextora.workspace.job.JobDtos.*;
 public class JobController {
 
     private final JobService jobService;
+    private final JobRemovalService jobRemoval;
     private final ObjectMapper objectMapper;
 
-    public JobController(JobService jobService, ObjectMapper objectMapper) {
+    public JobController(JobService jobService, JobRemovalService jobRemoval, ObjectMapper objectMapper) {
         this.jobService = jobService;
+        this.jobRemoval = jobRemoval;
         this.objectMapper = objectMapper;
     }
 
@@ -47,6 +49,18 @@ public class JobController {
     @GetMapping("/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}")
     public Job get(@PathVariable UUID id) {
         return jobService.find(id);
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}")
+    public org.springframework.http.ResponseEntity<Void> remove(
+            @PathVariable UUID id,
+            @org.springframework.web.bind.annotation.RequestHeader("X-Action-Id") UUID actionId,
+            @org.springframework.web.bind.annotation.RequestHeader(value = "X-Confirmation-Token", required = false)
+                    String confirmationToken,
+            jakarta.servlet.http.HttpServletRequest request) {
+        var session = request.getSession(false);
+        jobRemoval.remove(id, actionId, confirmationToken, session == null ? null : session.getId());
+        return org.springframework.http.ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}}")
