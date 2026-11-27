@@ -29,6 +29,98 @@ paths:
                 type: string
         default:
           $ref: '#/components/responses/Problem'
+  /jobs:
+    get:
+      operationId: listJobs
+      responses:
+        '200':
+          description: Job summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/JobSummary'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJobRequest'
+      responses:
+        '201':
+          description: Created job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateJobResult'
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs/duplicate-check:
+    post:
+      operationId: duplicateCheckJobs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicateCheckRequest'
+      responses:
+        '200':
+          description: Possible duplicates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DuplicateCheckResponse'
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs/{id}:
+    get:
+      operationId: getJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Updated job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
   responses:
     Problem:
@@ -80,3 +172,240 @@ components:
           type: string
         instance:
           type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      required:
+        - field
+        - code
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+    JobSummary:
+      type: object
+      required:
+        - id
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        hiringCompany:
+          type: string
+        posterName:
+          type: string
+        posterType:
+          type: string
+        district:
+          type: string
+        workMode:
+          type: string
+        salaryMinHkdMonthly:
+          type: integer
+        salaryMaxHkdMonthly:
+          type: integer
+        deadline:
+          type: string
+          format: date
+        employmentType:
+          type: string
+        experienceLevel:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Job:
+      allOf:
+        - $ref: '#/components/schemas/JobSummary'
+        - type: object
+          properties:
+            rawText:
+              type: string
+            sourceUrl:
+              type: string
+            sanitizedText:
+              type: string
+            fieldOrigins:
+              type: object
+              additionalProperties:
+                type: string
+            requirementsRevision:
+              type: integer
+              format: int64
+            sanitizations:
+              type: array
+              items:
+                $ref: '#/components/schemas/SanitizationNotice'
+            languageRequirements:
+              type: array
+              items:
+                $ref: '#/components/schemas/LanguageRequirement'
+            workRightsRestrictions:
+              type: array
+              items:
+                type: object
+            graduationConditions:
+              type: array
+              items:
+                type: object
+            experienceCaps:
+              type: array
+              items:
+                type: object
+            requirements:
+              type: array
+              items:
+                $ref: '#/components/schemas/JobRequirement'
+    SanitizationNotice:
+      type: object
+      required:
+        - start
+        - end
+        - reason
+      properties:
+        start:
+          type: integer
+        end:
+          type: integer
+        reason:
+          type: string
+    LanguageRequirement:
+      type: object
+      required:
+        - id
+        - language
+        - origin
+      properties:
+        id:
+          type: string
+          format: uuid
+        language:
+          type: string
+        level:
+          type: string
+        quotedSentence:
+          type: string
+        origin:
+          type: string
+    JobRequirement:
+      type: object
+      required:
+        - id
+        - text
+        - priority
+        - origin
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        priority:
+          type: string
+        origin:
+          type: string
+    CreateJobRequest:
+      type: object
+      properties:
+        rawText:
+          type: string
+        sourceUrl:
+          type: string
+        fields:
+          $ref: '#/components/schemas/JobFields'
+        languageRequirements:
+          type: array
+          items:
+            type: object
+        workRightsRestrictions:
+          type: array
+          items:
+            type: object
+        graduationConditions:
+          type: array
+          items:
+            type: object
+        experienceCaps:
+          type: array
+          items:
+            type: object
+        requirements:
+          type: array
+          items:
+            type: object
+            required:
+              - text
+              - priority
+            properties:
+              text:
+                type: string
+              priority:
+                type: string
+    JobFields:
+      type: object
+      properties:
+        title:
+          type: string
+        hiringCompany:
+          type: string
+        posterName:
+          type: string
+        posterType:
+          type: string
+        district:
+          type: string
+        workMode:
+          type: string
+        salaryMinHkdMonthly:
+          type: integer
+        salaryMaxHkdMonthly:
+          type: integer
+        deadline:
+          type: string
+          format: date
+        employmentType:
+          type: string
+        experienceLevel:
+          type: string
+    CreateJobResult:
+      type: object
+      required:
+        - job
+        - possibleDuplicates
+      properties:
+        job:
+          $ref: '#/components/schemas/Job'
+        possibleDuplicates:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+    DuplicateCheckRequest:
+      type: object
+      required:
+        - rawText
+      properties:
+        rawText:
+          type: string
+    DuplicateCheckResponse:
+      type: object
+      required:
+        - duplicates
+      properties:
+        duplicates:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'

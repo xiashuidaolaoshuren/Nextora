@@ -1,0 +1,265 @@
+package com.nextora.workspace.job;
+
+import com.nextora.workspace.common.CurrentUser;
+import com.nextora.workspace.common.OwnerWorkGate;
+import com.nextora.workspace.common.api.JsonOptional;
+import com.nextora.workspace.common.api.ResourceNotFoundException;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static com.nextora.workspace.job.JobDtos.*;
+
+@Service
+public class JobService {
+
+    private final CurrentUser currentUser;
+    private final OwnerWorkGate ownerWorkGate;
+    private final JobRepository repository;
+
+    public JobService(CurrentUser currentUser, OwnerWorkGate ownerWorkGate, JobRepository repository) {
+        this.currentUser = currentUser;
+        this.ownerWorkGate = ownerWorkGate;
+        this.repository = repository;
+    }
+
+    public List<JobSummary> list() {
+        return repository.listSummaries(currentUser.userId());
+    }
+
+    public Job find(UUID jobId) {
+        return repository
+                .findFull(currentUser.userId(), jobId)
+                .orElseThrow(ResourceNotFoundException::new);
+    }
+
+    public RequirementsSnapshot requirementsSnapshot(UUID jobId) {
+        if (!repository.existsForOwner(currentUser.userId(), jobId)) {
+            throw new ResourceNotFoundException();
+        }
+        Job job = find(jobId);
+        return new RequirementsSnapshot(job.requirementsRevision(), job.requirements());
+    }
+
+    public CreateJobResult create(CreateJobRequest request) {
+        JobFieldValidator.validateCreate(request);
+        UUID userId = currentUser.userId();
+        UUID jobId = UUID.randomUUID();
+        String duplicateKey = request.rawText() != null ? JobTextPolicy.duplicateKey(request.rawText()) : null;
+        JobTextPolicy.SanitizeResult sanitized =
+                request.rawText() != null
+                        ? JobTextPolicy.sanitize(request.rawText())
+                        : new JobTextPolicy.SanitizeResult(null, List.of());
+        JobFields fields = request.fields();
+        Map<String, String> origins = originsFromFields(fields);
+
+        return ownerWorkGate.inOwnerTransaction(() -> {
+            List<JobSummary> dupes = repository.findDuplicatesByKey(userId, duplicateKey, jobId);
+            repository.insertJob(
+                    userId,
+                    jobId,
+                    request.rawText(),
+                    request.sourceUrl(),
+                    sanitized.sanitizedText(),
+                    duplicateKey,
+                    sanitized.notices(),
+                    fields,
+                    origins);
+            repository.insertLanguageBatch(userId, jobId, request.languageRequirements());
+            repository.insertRequirementsBatch(userId, jobId, request.requirements());
+            Job job = repository.findFull(userId, jobId).orElseThrow();
+            return new CreateJobResult(job, dupes);
+        });
+    }
+
+    public Job patch(UUID jobId, PatchJobRequest request) {
+        UUID userId = currentUser.userId();
+        Job current = repository.findFull(userId, jobId).orElseThrow(ResourceNotFoundException::new);
+        JobFields currentFields = toFields(current);
+        JobFieldValidator.validatePatch(request, currentFields);
+
+        return ownerWorkGate.inOwnerTransaction(() -> {
+            JobFields merged =
+                    request.fields().isDefined()
+                            ? mergePatchScalars(currentFields, request.fields().value())
+                            : currentFields;
+            Map<String, String> origins = new LinkedHashMap<>(current.fieldOrigins());
+            if (request.fields().isDefined() && request.fields().value() != null) {
+                applyFieldOriginsPatch(request.fields().value(), origins);
+            }
+            long revision = current.requirementsRevision();
+            if (request.requirements().isDefined()) {
+                revision = applyRequirementsPatch(userId, jobId, request.requirements(), revision);
+            }
+            if (request.languageRequirements().isDefined()) {
+                repository.deleteLanguageRequirements(userId, jobId);
+                if (request.languageRequirements().value() != null) {
+                    repository.insertLanguageBatch(userId, jobId, request.languageRequirements().value());
+                }
+            }
+            repository.updateScalarsAndOrigins(
+                    userId,
+                    jobId,
+                    merged.title(),
+                    merged.hiringCompany(),
+                    merged.posterName(),
+                    merged.posterType(),
+                    merged.district(),
+                    merged.workMode(),
+                    merged.salaryMinHkdMonthly(),
+                    merged.salaryMaxHkdMonthly(),
+                    merged.deadline(),
+                    merged.employmentType(),
+                    merged.experienceLevel(),
+                    origins,
+                    revision);
+            return repository.findFull(userId, jobId).orElseThrow();
+        });
+    }
+
+    private long applyRequirementsPatch(
+            UUID userId,
+            UUID jobId,
+            JsonOptional<List<PatchJobRequest.PatchJobRequirementInput>> reqPatch,
+            long revision) {
+        List<PatchJobRequest.PatchJobRequirementInput> items = reqPatch.value();
+        List<JobRequirementView> existing = repository.loadRequirements(userId, jobId);
+        Map<UUID, JobRequirementView> byId = new LinkedHashMap<>();
+        for (var e : existing) {
+            byId.put(e.id(), e);
+        }
+        if (items == null) {
+            repository.deleteRequirements(userId, jobId);
+            return revision + 1;
+        }
+        boolean changed = false;
+        List<UUID> keep = new ArrayList<>();
+        int pos = 0;
+        for (var item : items) {
+            if (item.id() != null) {
+                if (!byId.containsKey(item.id())) {
+                    throw new ResourceNotFoundException();
+                }
+                JobRequirementView old = byId.get(item.id());
+                if (!old.text().equals(item.text()) || !old.priority().equals(item.priority())) {
+                    changed = true;
+                }
+                repository.updateRequirement(userId, item.id(), item.text(), item.priority(), pos++);
+                keep.add(item.id());
+            } else {
+                UUID newId = UUID.randomUUID();
+                repository.insertRequirement(userId, jobId, newId, pos++, item.text(), item.priority());
+                changed = true;
+                keep.add(newId);
+            }
+        }
+        for (var e : existing) {
+            if (!keep.contains(e.id())) {
+                repository.deleteRequirementById(userId, e.id());
+                changed = true;
+            }
+        }
+        return changed ? revision + 1 : revision;
+    }
+
+    public DuplicateCheckResponse duplicateCheck(DuplicateCheckRequest request) {
+        JobFieldValidator.validateDuplicateCheck(request.rawText());
+        String key = JobTextPolicy.duplicateKey(request.rawText());
+        List<JobSummary> dupes = repository.findDuplicatesByKey(currentUser.userId(), key, null);
+        return new DuplicateCheckResponse(dupes);
+    }
+
+    private static JobFields toFields(Job job) {
+        return new JobFields(
+                job.title(),
+                job.hiringCompany(),
+                job.posterName(),
+                job.posterType(),
+                job.district(),
+                job.workMode(),
+                job.salaryMinHkdMonthly(),
+                job.salaryMaxHkdMonthly(),
+                job.deadline(),
+                job.employmentType(),
+                job.experienceLevel());
+    }
+
+    private static JobFields mergePatchScalars(JobFields current, PatchJobFields patch) {
+        if (patch == null) {
+            return current;
+        }
+        return new JobFields(
+                mergeScalar(patch.title(), current.title()),
+                mergeScalar(patch.hiringCompany(), current.hiringCompany()),
+                mergeScalar(patch.posterName(), current.posterName()),
+                mergeScalar(patch.posterType(), current.posterType()),
+                mergeScalar(patch.district(), current.district()),
+                mergeScalar(patch.workMode(), current.workMode()),
+                mergeScalar(patch.salaryMinHkdMonthly(), current.salaryMinHkdMonthly()),
+                mergeScalar(patch.salaryMaxHkdMonthly(), current.salaryMaxHkdMonthly()),
+                mergeScalar(patch.deadline(), current.deadline()),
+                mergeScalar(patch.employmentType(), current.employmentType()),
+                mergeScalar(patch.experienceLevel(), current.experienceLevel()));
+    }
+
+    private static <T> T mergeScalar(JsonOptional<T> opt, T current) {
+        if (!opt.isDefined()) {
+            return current;
+        }
+        return opt.value();
+    }
+
+    private static void applyFieldOriginsPatch(PatchJobFields p, Map<String, String> origins) {
+        applyOrigin("title", p.title(), origins);
+        applyOrigin("hiringCompany", p.hiringCompany(), origins);
+        applyOrigin("posterName", p.posterName(), origins);
+        applyOrigin("posterType", p.posterType(), origins);
+        applyOrigin("district", p.district(), origins);
+        applyOrigin("workMode", p.workMode(), origins);
+        applyOrigin("salaryMinHkdMonthly", p.salaryMinHkdMonthly(), origins);
+        applyOrigin("salaryMaxHkdMonthly", p.salaryMaxHkdMonthly(), origins);
+        applyOrigin("deadline", p.deadline(), origins);
+        applyOrigin("employmentType", p.employmentType(), origins);
+        applyOrigin("experienceLevel", p.experienceLevel(), origins);
+    }
+
+    private static <T> void applyOrigin(String key, JsonOptional<T> opt, Map<String, String> origins) {
+        if (!opt.isDefined()) {
+            return;
+        }
+        if (opt.value() == null) {
+            origins.remove(key);
+        } else {
+            origins.put(key, "manual");
+        }
+    }
+
+    private static Map<String, String> originsFromFields(JobFields fields) {
+        Map<String, String> m = new LinkedHashMap<>();
+        if (fields == null) {
+            return m;
+        }
+        recordScalar("title", fields.title(), m);
+        recordScalar("hiringCompany", fields.hiringCompany(), m);
+        recordScalar("posterName", fields.posterName(), m);
+        recordScalar("posterType", fields.posterType(), m);
+        recordScalar("district", fields.district(), m);
+        recordScalar("workMode", fields.workMode(), m);
+        recordScalar("salaryMinHkdMonthly", fields.salaryMinHkdMonthly(), m);
+        recordScalar("salaryMaxHkdMonthly", fields.salaryMaxHkdMonthly(), m);
+        recordScalar("deadline", fields.deadline(), m);
+        recordScalar("employmentType", fields.employmentType(), m);
+        recordScalar("experienceLevel", fields.experienceLevel(), m);
+        return m;
+    }
+
+    private static void recordScalar(String name, Object value, Map<String, String> m) {
+        if (value != null) {
+            m.put(name, "manual");
+        }
+    }
+}

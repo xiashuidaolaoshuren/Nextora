@@ -25,6 +25,17 @@ public class ProblemMapper {
         this.shell = shell;
     }
 
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ApiProblem> resourceNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
+        return validationOrProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", request.getRequestURI(), null);
+    }
+
+    @ExceptionHandler(ValidationFailure.class)
+    public ResponseEntity<ApiProblem> validation(ValidationFailure ex, HttpServletRequest request) {
+        return validationOrProblem(
+                HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", request.getRequestURI(), ex.errors());
+    }
+
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<?> notFound(Exception ex, HttpServletRequest request) throws IOException {
         String path = request.getRequestURI();
@@ -56,7 +67,12 @@ public class ProblemMapper {
     }
 
     private static ResponseEntity<ApiProblem> problem(HttpStatus status, String code, String instance) {
-        var body = new ApiProblem("about:blank", status.getReasonPhrase(), status.value(), code, instance);
+        return validationOrProblem(status, code, instance, null);
+    }
+
+    private static ResponseEntity<ApiProblem> validationOrProblem(
+            HttpStatus status, String code, String instance, java.util.List<FieldError> errors) {
+        var body = new ApiProblem("about:blank", status.getReasonPhrase(), status.value(), code, instance, errors);
         return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body);
     }
 }
