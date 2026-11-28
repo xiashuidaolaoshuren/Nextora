@@ -126,7 +126,6 @@ describe('App navigation', () => {
 
   it('renders each feature page with its header and an empty mount point', async () => {
     for (const [path, title, description, mount] of [
-      ['/', 'jobs', 'jobs', 'jobs'],
       ['/applications', 'applications', 'applications', 'applications'],
       ['/evidence', 'evidence', 'evidence', 'evidence'],
       ['/cvs', 'cvs', 'cvs', 'cvs'],

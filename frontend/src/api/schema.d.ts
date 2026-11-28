@@ -36,6 +36,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listJobs"];
+        put?: never;
+        post: operations["createJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/duplicate-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["duplicateCheckJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete: operations["removeJob"];
+        options?: never;
+        head?: never;
+        patch: operations["patchJob"];
+        trace?: never;
+    };
+    "/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listApplications"];
+        put?: never;
+        post: operations["createApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getApplication"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{id}/status-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyApplicationStatusAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/confirmations/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["startConfirmationSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["issueConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listApplicationEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -56,6 +200,221 @@ export interface components {
             status: number;
             code: string;
             instance?: string;
+            errors?: components["schemas"]["FieldError"][];
+            currentStatus?: string;
+            /** Format: int64 */
+            statusRevision?: number;
+        };
+        FieldError: {
+            field: string;
+            code: string;
+        };
+        JobSummary: {
+            /** Format: uuid */
+            id: string;
+            title?: string;
+            hiringCompany?: string;
+            posterName?: string;
+            posterType?: string;
+            district?: string;
+            workMode?: string;
+            salaryMinHkdMonthly?: number;
+            salaryMaxHkdMonthly?: number;
+            /** Format: date */
+            deadline?: string;
+            employmentType?: string;
+            experienceLevel?: string;
+            status: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        Job: components["schemas"]["JobSummary"] & {
+            rawText?: string;
+            sourceUrl?: string;
+            sanitizedText?: string;
+            fieldOrigins?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            requirementsRevision?: number;
+            sanitizations?: components["schemas"]["SanitizationNotice"][];
+            languageRequirements?: components["schemas"]["LanguageRequirement"][];
+            workRightsRestrictions?: Record<string, never>[];
+            graduationConditions?: Record<string, never>[];
+            experienceCaps?: Record<string, never>[];
+            requirements?: components["schemas"]["JobRequirement"][];
+        };
+        SanitizationNotice: {
+            start: number;
+            end: number;
+            reason: string;
+        };
+        LanguageRequirement: {
+            /** Format: uuid */
+            id: string;
+            language: string;
+            level?: string;
+            quotedSentence?: string;
+            origin: string;
+        };
+        JobRequirement: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            priority: string;
+            origin: string;
+        };
+        CreateJobRequest: {
+            rawText?: string;
+            sourceUrl?: string;
+            fields?: components["schemas"]["JobFields"];
+            languageRequirements?: Record<string, never>[];
+            workRightsRestrictions?: Record<string, never>[];
+            graduationConditions?: Record<string, never>[];
+            experienceCaps?: Record<string, never>[];
+            requirements?: {
+                text: string;
+                priority: string;
+            }[];
+        };
+        JobFields: {
+            title?: string;
+            hiringCompany?: string;
+            posterName?: string;
+            posterType?: string;
+            district?: string;
+            workMode?: string;
+            salaryMinHkdMonthly?: number;
+            salaryMaxHkdMonthly?: number;
+            /** Format: date */
+            deadline?: string;
+            employmentType?: string;
+            experienceLevel?: string;
+        };
+        /** @description Omitted properties are unchanged; an explicit null clears a scalar. */
+        PatchJobRequest: {
+            fields?: components["schemas"]["PatchJobFields"];
+            languageRequirements?: components["schemas"]["LanguageRequirementInput"][] | null;
+            workRightsRestrictions?: Record<string, never>[] | null;
+            graduationConditions?: Record<string, never>[] | null;
+            experienceCaps?: Record<string, never>[] | null;
+            requirements?: {
+                /** Format: uuid */
+                id?: string;
+                text: string;
+                priority: string;
+            }[] | null;
+        };
+        LanguageRequirementInput: {
+            language: string;
+            /** @enum {string|null} */
+            level?: "basic" | "conversational" | "proficient" | "fluent" | null;
+            quotedSentence?: string | null;
+        };
+        PatchJobFields: {
+            title?: string | null;
+            hiringCompany?: string | null;
+            posterName?: string | null;
+            posterType?: string | null;
+            district?: string | null;
+            workMode?: string | null;
+            salaryMinHkdMonthly?: number | null;
+            salaryMaxHkdMonthly?: number | null;
+            /** Format: date */
+            deadline?: string | null;
+            employmentType?: string | null;
+            experienceLevel?: string | null;
+        };
+        CreateJobResult: {
+            job: components["schemas"]["Job"];
+            possibleDuplicates: components["schemas"]["JobSummary"][];
+        };
+        DuplicateCheckRequest: {
+            rawText: string;
+        };
+        DuplicateCheckResponse: {
+            duplicates: components["schemas"]["JobSummary"][];
+        };
+        CreateApplicationRequest: {
+            /** Format: uuid */
+            jobId: string;
+            /** Format: date */
+            deadline?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            submittedCvVersionId?: string | null;
+        };
+        Application: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            jobId: string;
+            job: components["schemas"]["JobSummary"];
+            status: string;
+            /** Format: int64 */
+            statusRevision: number;
+            /** Format: date */
+            deadline?: string | null;
+            notes?: string | null;
+            /** Format: date-time */
+            appliedAt: string | null;
+            /** Format: uuid */
+            submittedCvVersionId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        StatusActionRequest: {
+            /** Format: uuid */
+            actionId: string;
+            /** Format: int64 */
+            expectedStatusRevision: number;
+            /** @enum {string} */
+            toStatus: "saved" | "preparing" | "applied" | "interviewing" | "offer" | "rejected" | "withdrawn";
+            note?: string | null;
+            confirmationToken?: string | null;
+        };
+        StatusActionResult: {
+            /** Format: uuid */
+            actionId: string;
+            /** Format: uuid */
+            eventId: string | null;
+            replayed: boolean;
+            currentStatus: string;
+            /** Format: int64 */
+            statusRevision: number;
+        };
+        ConfirmationRequest: {
+            /** @enum {string} */
+            purpose: "application_applied" | "job_remove";
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            actionId: string;
+            /** Format: int64 */
+            expectedRevision?: number | null;
+            intent: {
+                toStatus?: string;
+                note?: string | null;
+            };
+        };
+        ApplicationEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            applicationId: string;
+            /** Format: uuid */
+            actionId: string;
+            fromStatus: string;
+            toStatus: string;
+            /** Format: date-time */
+            occurredAt: string;
+            note?: string | null;
+            /** Format: int64 */
+            statusRevision: number;
         };
     };
     responses: {
@@ -113,6 +472,354 @@ export interface operations {
                 };
                 content: {
                     "application/yaml": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Job summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobSummary"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Created job */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateJobResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    duplicateCheckJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Possible duplicates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCheckResponse"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeJob: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Action-Id": string;
+                "X-Confirmation-Token"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Job removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Confirmation missing or the Job has applications */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    patchJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listApplications: {
+        parameters: {
+            query?: {
+                status?: string;
+                sort?: "deadline_asc" | "deadline_desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Application attempts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApplicationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created application attempt */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Application attempt with the current Job summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyApplicationStatusAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Applied, replayed or no-op acknowledged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusActionResult"];
+                };
+            };
+            /** @description STATUS_STALE, ACTION_ID_CONFLICT or CONFIRMATION_REQUIRED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startConfirmationSession: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Nextora-Interaction": "browser";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSRF token for the local browser session */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        csrfToken: string;
+                    };
+                };
+            };
+            /** @description Not a same-origin browser interaction */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    issueConfirmation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationRequest"];
+            };
+        };
+        responses: {
+            /** @description Short-lived confirmation token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        confirmationToken: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listApplicationEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Append-only status transitions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationEvent"][];
                 };
             };
             default: components["responses"]["Problem"];

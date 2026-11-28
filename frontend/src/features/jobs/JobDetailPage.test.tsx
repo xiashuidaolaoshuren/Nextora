@@ -1,0 +1,356 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { installMockApi } from '../../test/mockApi'
+import { renderAt } from '../../test/renderApp'
+import { JobDetailPage } from './JobDetailPage'
+
+const JOB_ID = '22222222-2222-4222-8222-222222222222'
+const rawText = '第一行 數據分析\n\n  Indented line with trailing space  \n<b>literal</b> & more'
+
+const job = (overrides: Record<string, unknown>) => ({
+  id: JOB_ID,
+  title: 'Analyst',
+  hiringCompany: 'Acme',
+  status: 'manual',
+  createdAt: '2026-11-20T08:00:00Z',
+  updatedAt: '2026-11-20T08:00:00Z',
+  fieldOrigins: {},
+  requirementsRevision: 1,
+  requirements: [],
+  languageRequirements: [],
+  ...overrides,
+})
+
+function renderJob() {
+  return renderAt(<JobDetailPage />, { path: `/jobs/${JOB_ID}`, routePattern: '/jobs/:jobId' })
+}
+
+describe('JobDetailPage original text', () => {
+  it('shows the saved original text line for line, with no markup interpreted', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText, sourceUrl: 'https://example.test/job' }) }))
+
+    const { container } = renderJob()
+
+    const heading = await screen.findByRole('heading', { name: 'Original text' })
+    const pane = heading.closest('section') as HTMLElement
+    const lines = Array.from(pane.querySelectorAll('.orig-text p')).map((p) => p.textContent)
+    expect(lines).toEqual(rawText.split('\n'))
+    expect(container.querySelector('b')).toBeNull()
+  })
+
+  it('shows the source link as plain text that is never a live link or preview', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line', sourceUrl: 'https://example.test/job' }) }))
+
+    renderJob()
+
+    const heading = await screen.findByRole('heading', { name: 'Original text' })
+    const pane = heading.closest('section') as HTMLElement
+    expect(within(pane).getByText('https://example.test/job')).toBeInTheDocument()
+    expect(pane.querySelector('a, img, iframe')).toBeNull()
+  })
+
+  it('says so when the Job was entered by hand and has no original text', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({}) }))
+
+    renderJob()
+
+    expect(await screen.findByText('No original text saved. This Job was entered by hand.')).toBeInTheDocument()
+  })
+})
+
+describe('JobDetailPage missing Job', () => {
+  it('shows the cataloged not-found message and a way back to Jobs', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({
+      status: 404,
+      body: { type: 'about:blank', title: 'Not found', status: 404, code: 'NOT_FOUND' },
+    }))
+
+    renderJob()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That record could not be found.')
+    expect(screen.getByRole('button', { name: 'Jobs' })).toBeInTheDocument()
+  })
+})
+
+describe('JobDetailPage field editing', () => {
+  const patches = (api: ReturnType<typeof installMockApi>) =>
+    api.requests.filter((r) => r.method === 'PATCH' && r.path === `/jobs/${JOB_ID}`)
+
+  it('edits one field in place and sends only that field', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ fieldOrigins: { title: 'manual' } }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ title: 'Corrected' }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Title' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Corrected' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(patches(api)).toHaveLength(1))
+    expect(patches(api)[0].body).toEqual({ fields: { title: 'Corrected' } })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Corrected' })).toBeInTheDocument()
+  })
+
+  it('clears a field with an explicit null when the input is emptied', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ district: 'Central' }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({}) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit District' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'District' }), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(patches(api)).toHaveLength(1))
+    expect(patches(api)[0].body).toEqual({ fields: { district: null } })
+  })
+
+  it('cancels with Escape without sending anything', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({}) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Title' }))
+    const input = screen.getByRole('textbox', { name: 'Title' })
+    fireEvent.change(input, { target: { value: 'Discarded' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+
+    expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument()
+    expect(patches(api)).toHaveLength(0)
+  })
+
+  it('shows a salary range error beside the salary row and keeps the editor open', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ salaryMinHkdMonthly: 20000, salaryMaxHkdMonthly: 30000 }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({
+      status: 400,
+      body: {
+        type: 'about:blank',
+        title: 'Validation failed',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        errors: [{ field: 'fields.salaryMaxHkdMonthly', code: 'LESS_THAN_MIN' }],
+      },
+    }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Salary range (HKD)' }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Minimum salary (HKD)' }), { target: { value: '40000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('The maximum salary must be at least the minimum.')).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'Minimum salary (HKD)' })).toBeInTheDocument()
+  })
+})
+
+describe('JobDetailPage requirements and languages', () => {
+  const R1 = '33333333-3333-4333-8333-333333333331'
+  const R2 = '33333333-3333-4333-8333-333333333332'
+  const requirements = [
+    { id: R1, text: 'SQL', priority: 'must_have', origin: 'manual' },
+    { id: R2, text: 'Excel', priority: 'nice_to_have', origin: 'manual' },
+  ]
+  const patchBodies = (api: ReturnType<typeof installMockApi>) =>
+    api.requests.filter((r) => r.method === 'PATCH' && r.path === `/jobs/${JOB_ID}`).map((r) => r.body)
+
+  it('changes one requirement priority and keeps every requirement id', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ requirements }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ requirements }) }))
+
+    renderJob()
+    const group = await screen.findByRole('group', { name: 'Importance of SQL' })
+    fireEvent.click(within(group).getByRole('button', { name: 'Nice-to-have' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      requirements: [
+        { id: R1, text: 'SQL', priority: 'nice_to_have' },
+        { id: R2, text: 'Excel', priority: 'nice_to_have' },
+      ],
+    })
+  })
+
+  it('adds a requirement by hand as a new item after the existing ones', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ requirements }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ requirements }) }))
+
+    renderJob()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'New requirement' }), { target: { value: 'Python' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add requirement' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    const sent = (patchBodies(api)[0] as { requirements: Array<Record<string, unknown>> }).requirements
+    expect(sent.slice(0, 2)).toEqual([
+      { id: R1, text: 'SQL', priority: 'must_have' },
+      { id: R2, text: 'Excel', priority: 'nice_to_have' },
+    ])
+    expect(sent[2]).toEqual({ text: 'Python', priority: 'must_have' })
+  })
+
+  it('refuses a blank requirement locally and sends nothing', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ requirements }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add requirement' }))
+
+    expect(await screen.findByText('This field is required.')).toBeInTheDocument()
+    expect(patchBodies(api)).toHaveLength(0)
+  })
+
+  it('adds a language requirement with its level as the full list', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: [] }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: [] }) }))
+
+    renderJob()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Language' }), { target: { value: 'Mandarin' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Level' }), { target: { value: 'proficient' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add language' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({ languageRequirements: [{ language: 'Mandarin', level: 'proficient' }] })
+  })
+})
+
+describe('JobDetailPage freshness', () => {
+  it('shows a correction made in another tab when the tab becomes visible again', async () => {
+    const api = installMockApi()
+    let title = 'Original title'
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ title }) }))
+
+    renderJob()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Original title' })).toBeInTheDocument()
+
+    title = 'Corrected elsewhere'
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Corrected elsewhere' })).toBeInTheDocument()
+  })
+})
+
+describe('JobDetailPage removal', () => {
+  const unsafeRequests = (api: ReturnType<typeof installMockApi>) =>
+    api.requests.filter((r) => r.method !== 'GET')
+
+  it('explains the consequence and sends nothing when the removal is cancelled', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove job…' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Remove this job?' })
+    expect(within(dialog).getByText(/cannot be undone/)).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Remove this job?' })).not.toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove job…' }))
+    const again = await screen.findByRole('dialog', { name: 'Remove this job?' })
+    fireEvent(again, new Event('cancel', { cancelable: true }))
+    expect(screen.queryByRole('dialog', { name: 'Remove this job?' })).not.toBeInTheDocument()
+
+    expect(unsafeRequests(api)).toHaveLength(0)
+  })
+})
+
+describe('JobDetailPage confirmed removal', () => {
+  it('asks for a confirmation from the browser session, then deletes with the same action id', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-1' } }))
+    api.on('POST', '/confirmations', () => ({ body: { confirmationToken: 'tok-1' } }))
+    api.on('DELETE', `/jobs/${JOB_ID}`, () => ({ status: 204 }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove job…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Remove this job?' })
+
+    expect(api.requests.filter((r) => ['POST', 'DELETE'].includes(r.method))).toHaveLength(0)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove job' }))
+
+    await waitFor(() => expect(api.requests.some((r) => r.method === 'DELETE')).toBe(true))
+    const session = api.requests.find((r) => r.path === '/confirmations/session')
+    expect(session?.headers.get('X-Nextora-Interaction')).toBe('browser')
+
+    const confirmation = api.requests.find((r) => r.method === 'POST' && r.path === '/confirmations')
+    expect(confirmation?.headers.get('X-CSRF-Token')).toBe('csrf-1')
+    expect(confirmation?.body).toMatchObject({ purpose: 'job_remove', resourceId: JOB_ID, intent: {} })
+    const actionId = (confirmation?.body as { actionId: string }).actionId
+
+    const deletion = api.requests.find((r) => r.method === 'DELETE')
+    expect(deletion?.headers.get('X-Action-Id')).toBe(actionId)
+    expect(deletion?.headers.get('X-Confirmation-Token')).toBe('tok-1')
+  })
+})
+
+describe('JobDetailPage removal failures', () => {
+  const problemBody = (code: string, status: number) => ({
+    status,
+    body: { type: 'about:blank', title: code, status, code },
+  })
+  const openConfirmed = async (api: ReturnType<typeof installMockApi>) => {
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-1' } }))
+    api.on('POST', '/confirmations', () => ({ body: { confirmationToken: 'tok-1' } }))
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove job…' }))
+    return screen.findByRole('dialog', { name: 'Remove this job?' })
+  }
+
+  it('explains why a Job with applications is kept and keeps the dialog for a later decision', async () => {
+    const api = installMockApi()
+    const dialog = await openConfirmed(api)
+    api.on('DELETE', `/jobs/${JOB_ID}`, () => problemBody('JOB_HAS_APPLICATIONS', 409))
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove job' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This job has applications, so it cannot be removed while any of them refers to it.',
+    )
+    expect(screen.getByRole('dialog', { name: 'Remove this job?' })).toBeInTheDocument()
+  })
+
+  it('treats an already-removed Job as gone and leaves the page', async () => {
+    const api = installMockApi()
+    const dialog = await openConfirmed(api)
+    api.on('DELETE', `/jobs/${JOB_ID}`, () => problemBody('NOT_FOUND', 404))
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove job' }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Remove this job?' })).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('asks again when the confirmation was refused, using a new action id for the retry', async () => {
+    const api = installMockApi()
+    const dialog = await openConfirmed(api)
+    let deletes = 0
+    api.on('DELETE', `/jobs/${JOB_ID}`, () => {
+      deletes += 1
+      return deletes === 1 ? problemBody('CONFIRMATION_REQUIRED', 409) : { status: 204 }
+    })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove job' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The confirmation was not accepted or has expired. Try again.')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove job' }))
+    await waitFor(() => expect(deletes).toBe(2))
+
+    const actionIds = api.requests
+      .filter((r) => r.method === 'DELETE')
+      .map((r) => r.headers.get('X-Action-Id'))
+    expect(actionIds).toHaveLength(2)
+    expect(actionIds[0]).not.toBe(actionIds[1])
+  })
+})

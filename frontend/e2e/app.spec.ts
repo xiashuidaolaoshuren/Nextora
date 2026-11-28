@@ -7,10 +7,16 @@ async function dismissDisclosureIfShown(page: import('@playwright/test').Page) {
   }
 }
 
+test('a missing Job shows the not-found message inside the shell', async ({ page }) => {
+  const response = await page.goto('/jobs/11111111-1111-4111-8111-111111111111')
+  expect(response?.status()).toBe(200)
+  await expect(page.getByRole('alert')).toContainText('That record could not be found.')
+  await dismissDisclosureIfShown(page)
+})
+
 test('client routes reload as the shell, not a 404', async ({ page }) => {
   for (const [path, heading] of [
     ['/', 'Jobs'],
-    ['/jobs/1', 'Jobs'],
     ['/applications', 'Applications'],
     ['/evidence', 'Evidence'],
     ['/cvs', 'CVs'],
@@ -44,7 +50,7 @@ test('the first-run disclosure is dismissed once and does not gate routes', asyn
   await page.reload()
   await expect(page.getByText('Before you start')).toBeHidden()
   await page.goto('/jobs/1')
-  await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
 })
 
 test('model status is truthful with no provider key', async ({ page }) => {

@@ -3,6 +3,7 @@
 @import "./od-layout.css";
 @import "./shell.css";
 @import "./primitives.css";
+@import "./jobs.css";
 
 /* Tailwind is installed for later feature work; its theme reads the same tokens. */
 @theme inline {

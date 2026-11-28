@@ -111,7 +111,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
+              $ref: '#/components/schemas/PatchJobRequest'
       responses:
         '200':
           description: Updated job
@@ -595,6 +595,103 @@ components:
           type: string
         experienceLevel:
           type: string
+    PatchJobRequest:
+      type: object
+      description: Omitted properties are unchanged; an explicit null clears a scalar.
+      properties:
+        fields:
+          $ref: '#/components/schemas/PatchJobFields'
+        languageRequirements:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/LanguageRequirementInput'
+        workRightsRestrictions:
+          type: array
+          nullable: true
+          items:
+            type: object
+        graduationConditions:
+          type: array
+          nullable: true
+          items:
+            type: object
+        experienceCaps:
+          type: array
+          nullable: true
+          items:
+            type: object
+        requirements:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required:
+              - text
+              - priority
+            properties:
+              id:
+                type: string
+                format: uuid
+              text:
+                type: string
+              priority:
+                type: string
+    LanguageRequirementInput:
+      type: object
+      required:
+        - language
+      properties:
+        language:
+          type: string
+        level:
+          type: string
+          nullable: true
+          enum:
+            - basic
+            - conversational
+            - proficient
+            - fluent
+        quotedSentence:
+          type: string
+          nullable: true
+    PatchJobFields:
+      type: object
+      properties:
+        title:
+          type: string
+          nullable: true
+        hiringCompany:
+          type: string
+          nullable: true
+        posterName:
+          type: string
+          nullable: true
+        posterType:
+          type: string
+          nullable: true
+        district:
+          type: string
+          nullable: true
+        workMode:
+          type: string
+          nullable: true
+        salaryMinHkdMonthly:
+          type: integer
+          nullable: true
+        salaryMaxHkdMonthly:
+          type: integer
+          nullable: true
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        employmentType:
+          type: string
+          nullable: true
+        experienceLevel:
+          type: string
+          nullable: true
     CreateJobResult:
       type: object
       required:
@@ -766,8 +863,6 @@ components:
           nullable: true
         intent:
           type: object
-          required:
-            - toStatus
           properties:
             toStatus:
               type: string

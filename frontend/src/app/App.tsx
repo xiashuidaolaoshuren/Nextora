@@ -5,6 +5,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ApplicationsPage } from '../features/applications/ApplicationsPage'
 import { CVsPage } from '../features/cvs/CVsPage'
 import { EvidencePage } from '../features/evidence/EvidencePage'
+import { JobDraftProvider } from '../features/jobs/JobDraftContext'
+import { JobDetailPage } from '../features/jobs/JobDetailPage'
 import { JobsPage } from '../features/jobs/JobsPage'
 import { ProfilePage } from '../features/profile/ProfilePage'
 import en from '../i18n/catalogs/en.json'
@@ -50,19 +52,22 @@ export function App() {
         defaultLocale="en"
         messages={messages}
       >
-        <BrowserRouter>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<JobsPage />} />
-              <Route path="jobs/*" element={<JobsPage />} />
-              <Route path="applications/*" element={<ApplicationsPage />} />
-              <Route path="evidence/*" element={<EvidencePage />} />
-              <Route path="cvs/*" element={<CVsPage />} />
-              <Route path="profile/*" element={<ProfilePage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
+        <JobDraftProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route index element={<JobsPage />} />
+                <Route path="jobs" element={<JobsPage />} />
+                <Route path="jobs/:jobId" element={<JobDetailPage />} />
+                <Route path="applications/*" element={<ApplicationsPage />} />
+                <Route path="evidence/*" element={<EvidencePage />} />
+                <Route path="cvs/*" element={<CVsPage />} />
+                <Route path="profile/*" element={<ProfilePage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        </JobDraftProvider>
       </IntlProvider>
     </QueryClientProvider>
   )

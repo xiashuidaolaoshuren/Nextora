@@ -1,0 +1,291 @@
+import { useState, type KeyboardEvent } from 'react'
+import { fieldErrorMessageId, type ProblemBody } from '../../api/problem'
+import type { MessageId } from '../../i18n/messages'
+import { useT } from '../../i18n/useT'
+import { ErrorNotice } from '../../ui/ErrorNotice'
+import type { Job } from './jobVm'
+import { useJobPatch, type PatchJobBody } from './useJobPatch'
+
+type FieldKey =
+  | 'title'
+  | 'hiringCompany'
+  | 'posterName'
+  | 'posterType'
+  | 'district'
+  | 'workMode'
+  | 'salary'
+  | 'deadline'
+  | 'employmentType'
+  | 'experienceLevel'
+
+const LABEL_IDS = {
+  title: 'job.field.title',
+  hiringCompany: 'job.field.hiringCompany',
+  posterName: 'job.field.posterName',
+  posterType: 'job.field.posterType',
+  district: 'job.field.district',
+  workMode: 'job.field.workMode',
+  salary: 'job.field.salary',
+  deadline: 'job.field.deadline',
+  employmentType: 'job.field.employmentType',
+  experienceLevel: 'job.field.experienceLevel',
+} as const satisfies Record<FieldKey, MessageId>
+
+// Option values are the backend codes; labels are whole catalog messages.
+const ENUM_OPTIONS: Partial<Record<FieldKey, Array<{ value: string; labelId: MessageId }>>> = {
+  posterType: [
+    { value: 'employer', labelId: 'job.enum.posterType.employer' },
+    { value: 'recruiter', labelId: 'job.enum.posterType.recruiter' },
+    { value: 'unknown', labelId: 'job.enum.posterType.unknown' },
+  ],
+  workMode: [
+    { value: 'onsite', labelId: 'job.enum.workMode.onsite' },
+    { value: 'hybrid', labelId: 'job.enum.workMode.hybrid' },
+    { value: 'remote', labelId: 'job.enum.workMode.remote' },
+  ],
+  employmentType: [
+    { value: 'full_time', labelId: 'job.enum.employmentType.fullTime' },
+    { value: 'part_time', labelId: 'job.enum.employmentType.partTime' },
+    { value: 'contract', labelId: 'job.enum.employmentType.contract' },
+    { value: 'temporary', labelId: 'job.enum.employmentType.temporary' },
+    { value: 'internship', labelId: 'job.enum.employmentType.internship' },
+  ],
+  experienceLevel: [
+    { value: 'entry', labelId: 'job.enum.experienceLevel.entry' },
+    { value: 'junior', labelId: 'job.enum.experienceLevel.junior' },
+    { value: 'mid', labelId: 'job.enum.experienceLevel.mid' },
+    { value: 'senior', labelId: 'job.enum.experienceLevel.senior' },
+    { value: 'lead', labelId: 'job.enum.experienceLevel.lead' },
+  ],
+}
+
+// Backend field names from a validation failure mapped onto editable rows.
+const SERVER_FIELD_ROWS: Record<string, FieldKey> = {
+  'fields.title': 'title',
+  'fields.hiringCompany': 'hiringCompany',
+  'fields.posterName': 'posterName',
+  'fields.posterType': 'posterType',
+  'fields.district': 'district',
+  'fields.workMode': 'workMode',
+  'fields.salaryMinHkdMonthly': 'salary',
+  'fields.salaryMaxHkdMonthly': 'salary',
+  'fields.deadline': 'deadline',
+  'fields.employmentType': 'employmentType',
+  'fields.experienceLevel': 'experienceLevel',
+}
+
+interface Draft {
+  value: string
+  min: string
+  max: string
+}
+
+type FieldPatch = Record<string, string | number | null>
+
+function currentValue(job: Job, key: FieldKey): string {
+  if (key === 'salary') {
+    return ''
+  }
+  return job[key] ?? ''
+}
+
+function draftFor(job: Job, key: FieldKey): Draft {
+  return {
+    value: currentValue(job, key),
+    min: job.salaryMinHkdMonthly?.toString() ?? '',
+    max: job.salaryMaxHkdMonthly?.toString() ?? '',
+  }
+}
+
+function patchFor(key: FieldKey, draft: Draft): FieldPatch {
+  if (key === 'salary') {
+    return {
+      salaryMinHkdMonthly: draft.min.trim() === '' ? null : Number(draft.min),
+      salaryMaxHkdMonthly: draft.max.trim() === '' ? null : Number(draft.max),
+    }
+  }
+  const trimmed = draft.value.trim()
+  return { [key]: trimmed === '' ? null : trimmed }
+}
+
+function problemOf(error: unknown): ProblemBody | null {
+  return typeof error === 'object' && error !== null ? (error as ProblemBody) : null
+}
+
+export function FieldList({ job }: { job: Job }) {
+  const t = useT()
+  const save = useJobPatch(job.id)
+  const [editing, setEditing] = useState<FieldKey | null>(null)
+  const [draft, setDraft] = useState<Draft>({ value: '', min: '', max: '' })
+  const [rowErrors, setRowErrors] = useState<Partial<Record<FieldKey, string>>>({})
+  const [formError, setFormError] = useState<ProblemBody | null>(null)
+
+  function startEdit(key: FieldKey) {
+    setEditing(key)
+    setDraft(draftFor(job, key))
+    setRowErrors({})
+    setFormError(null)
+  }
+
+  function cancel() {
+    setEditing(null)
+    setRowErrors({})
+  }
+
+  function commit(key: FieldKey) {
+    const body: PatchJobBody = { fields: patchFor(key, draft) }
+    save.mutate(body, {
+      onSuccess: () => {
+        setEditing(null)
+        setRowErrors({})
+        setFormError(null)
+      },
+      onError: (error) => {
+        const problem = problemOf(error)
+        const mapped: Partial<Record<FieldKey, string>> = {}
+        for (const item of problem?.errors ?? []) {
+          const row = item.field ? SERVER_FIELD_ROWS[item.field] : undefined
+          if (row) {
+            mapped[row] = t(fieldErrorMessageId(item.code))
+          }
+        }
+        if (Object.keys(mapped).length > 0) {
+          setRowErrors(mapped)
+        } else {
+          setFormError(problem)
+        }
+      },
+    })
+  }
+
+  function onKey(event: KeyboardEvent, key: FieldKey) {
+    if (event.key === 'Escape') {
+      cancel()
+    } else if (event.key === 'Enter') {
+      commit(key)
+    }
+  }
+
+  function renderEditor(key: FieldKey) {
+    const label = t(LABEL_IDS[key])
+    const error = rowErrors[key]
+    const options = ENUM_OPTIONS[key]
+    let input
+    if (key === 'salary') {
+      input = (
+        <div className="od-row">
+          <input
+            className="input"
+            type="number"
+            aria-label={t('job.field.salaryMin')}
+            value={draft.min}
+            onChange={(event) => setDraft({ ...draft, min: event.target.value })}
+            onKeyDown={(event) => onKey(event, key)}
+          />
+          <input
+            className="input"
+            type="number"
+            aria-label={t('job.field.salaryMax')}
+            value={draft.max}
+            onChange={(event) => setDraft({ ...draft, max: event.target.value })}
+            onKeyDown={(event) => onKey(event, key)}
+          />
+        </div>
+      )
+    } else if (options) {
+      input = (
+        <select
+          className="select"
+          aria-label={label}
+          value={draft.value}
+          onChange={(event) => setDraft({ ...draft, value: event.target.value })}
+        >
+          <option value="">{t('job.field.notSet')}</option>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {t(option.labelId)}
+            </option>
+          ))}
+        </select>
+      )
+    } else {
+      input = (
+        <input
+          className="input"
+          type={key === 'deadline' ? 'date' : 'text'}
+          aria-label={label}
+          aria-invalid={error ? 'true' : undefined}
+          value={draft.value}
+          onChange={(event) => setDraft({ ...draft, value: event.target.value })}
+          onKeyDown={(event) => onKey(event, key)}
+        />
+      )
+    }
+    return (
+      <div className="edit-inline">
+        {input}
+        {error ? <span className="field-error">{error}</span> : null}
+        <div className="od-row">
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => commit(key)}>
+            {t('job.field.save')}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={cancel}>
+            {t('job.field.cancel')}
+          </button>
+          <span className="help">{t('job.field.hint')}</span>
+        </div>
+      </div>
+    )
+  }
+
+  function renderValue(key: FieldKey) {
+    if (key === 'salary') {
+      const min = job.salaryMinHkdMonthly
+      const max = job.salaryMaxHkdMonthly
+      if (min === undefined && max === undefined) {
+        return <span className="v empty">{t('job.field.notSet')}</span>
+      }
+      return <span className="v">{[min, max].filter((n) => n !== undefined).join(' – ')}</span>
+    }
+    const raw = job[key]
+    if (!raw) {
+      return <span className="v empty">{t('job.field.notSet')}</span>
+    }
+    const option = ENUM_OPTIONS[key]?.find((o) => o.value === raw)
+    return <span className="v">{option ? t(option.labelId) : raw}</span>
+  }
+
+  const keys = Object.keys(LABEL_IDS) as FieldKey[]
+  return (
+    <section className="card" aria-label={t('job.fields.label')}>
+      {formError ? (
+        <div style={{ padding: 16 }}>
+          <ErrorNotice problem={formError} />
+        </div>
+      ) : null}
+      <div className="field-list">
+        {keys.map((key) => {
+          const label = t(LABEL_IDS[key])
+          return (
+            <div className="field-row" id={`field-${key}`} key={key}>
+              <div className="f-label">{label}</div>
+              <div className="f-value">{editing === key ? renderEditor(key) : renderValue(key)}</div>
+              <div className="f-meta">
+                {editing === key ? null : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-label={t('job.field.edit', { field: label })}
+                    onClick={() => startEdit(key)}
+                  >
+                    {t('job.field.editShort')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
