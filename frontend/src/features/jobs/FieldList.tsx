@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { fieldErrorMessageId, type ProblemBody } from '../../api/problem'
 import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
@@ -119,6 +119,13 @@ export function FieldList({ job }: { job: Job }) {
   const [draft, setDraft] = useState<Draft>({ value: '', min: '', max: '' })
   const [rowErrors, setRowErrors] = useState<Partial<Record<FieldKey, string>>>({})
   const [formError, setFormError] = useState<ProblemBody | null>(null)
+  // The row whose Edit button takes focus back once its editor has closed.
+  const returnFocusTo = useRef<FieldKey | null>(null)
+
+  function close() {
+    returnFocusTo.current = editing
+    setEditing(null)
+  }
 
   function startEdit(key: FieldKey) {
     setEditing(key)
@@ -128,7 +135,7 @@ export function FieldList({ job }: { job: Job }) {
   }
 
   function cancel() {
-    setEditing(null)
+    close()
     setRowErrors({})
   }
 
@@ -136,7 +143,7 @@ export function FieldList({ job }: { job: Job }) {
     const body: PatchJobBody = { fields: patchFor(key, draft) }
     save.mutate(body, {
       onSuccess: () => {
-        setEditing(null)
+        close()
         setRowErrors({})
         setFormError(null)
       },
@@ -178,6 +185,7 @@ export function FieldList({ job }: { job: Job }) {
             className="input"
             type="number"
             aria-label={t('job.field.salaryMin')}
+            autoFocus
             value={draft.min}
             onChange={(event) => setDraft({ ...draft, min: event.target.value })}
             onKeyDown={(event) => onKey(event, key)}
@@ -197,8 +205,15 @@ export function FieldList({ job }: { job: Job }) {
         <select
           className="select"
           aria-label={label}
+          autoFocus
           value={draft.value}
           onChange={(event) => setDraft({ ...draft, value: event.target.value })}
+          // Enter belongs to the list of options here, so only Escape is handled.
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              cancel()
+            }
+          }}
         >
           <option value="">{t('job.field.notSet')}</option>
           {options.map((option) => (
@@ -215,6 +230,7 @@ export function FieldList({ job }: { job: Job }) {
           type={key === 'deadline' ? 'date' : 'text'}
           aria-label={label}
           aria-invalid={error ? 'true' : undefined}
+          autoFocus
           value={draft.value}
           onChange={(event) => setDraft({ ...draft, value: event.target.value })}
           onKeyDown={(event) => onKey(event, key)}
@@ -240,12 +256,12 @@ export function FieldList({ job }: { job: Job }) {
 
   function renderValue(key: FieldKey) {
     if (key === 'salary') {
-      const min = job.salaryMinHkdMonthly
-      const max = job.salaryMaxHkdMonthly
-      if (min === undefined && max === undefined) {
+      // The server sends null for an unset bound; an older or partial body may omit it.
+      const bounds = [job.salaryMinHkdMonthly, job.salaryMaxHkdMonthly].filter((n) => n != null)
+      if (bounds.length === 0) {
         return <span className="v empty">{t('job.field.notSet')}</span>
       }
-      return <span className="v">{[min, max].filter((n) => n !== undefined).join(' – ')}</span>
+      return <span className="v">{bounds.join(' – ')}</span>
     }
     const raw = job[key]
     if (!raw) {
@@ -276,6 +292,12 @@ export function FieldList({ job }: { job: Job }) {
                     type="button"
                     className="btn btn-sm btn-ghost"
                     aria-label={t('job.field.edit', { field: label })}
+                    ref={(button) => {
+                      if (button && returnFocusTo.current === key) {
+                        returnFocusTo.current = null
+                        button.focus()
+                      }
+                    }}
                     onClick={() => startEdit(key)}
                   >
                     {t('job.field.editShort')}

@@ -121,7 +121,7 @@ export function RequirementsEditor({ job }: { job: Job }) {
           ))}
         </ul>
         <div className="field">
-          <div className="od-row">
+          <div className="req-add">
             <input
               className="input"
               type="text"
@@ -151,7 +151,7 @@ export function RequirementsEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
-        <div className="od-row">
+        <div className="req-add">
           <input
             className="input"
             type="text"

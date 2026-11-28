@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
+import { issueConfirmation } from '../common/confirmation'
 import { jobQueryKey } from './useJob'
 import { JOBS_QUERY_KEY } from './useJobs'
 
@@ -12,25 +13,18 @@ export function useRemoveJob(jobId: string) {
   return useMutation({
     mutationFn: async () => {
       const actionId = crypto.randomUUID()
-      const session = await api.GET('/confirmations/session', {
-        params: { header: { 'X-Nextora-Interaction': 'browser' } },
+      const confirmationToken = await issueConfirmation({
+        purpose: 'job_remove',
+        resourceId: jobId,
+        actionId,
+        intent: {},
       })
-      if (session.error || !session.data) {
-        throw session.error
-      }
-      const confirmation = await api.POST('/confirmations', {
-        params: { header: { 'X-CSRF-Token': session.data.csrfToken } },
-        body: { purpose: 'job_remove', resourceId: jobId, actionId, intent: {} },
-      })
-      if (confirmation.error || !confirmation.data) {
-        throw confirmation.error
-      }
       const removed = await api.DELETE('/jobs/{id}', {
         params: {
           path: { id: jobId },
           header: {
             'X-Action-Id': actionId,
-            'X-Confirmation-Token': confirmation.data.confirmationToken,
+            'X-Confirmation-Token': confirmationToken,
           },
         },
       })

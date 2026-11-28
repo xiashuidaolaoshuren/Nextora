@@ -59,7 +59,8 @@ export function App() {
                 <Route index element={<JobsPage />} />
                 <Route path="jobs" element={<JobsPage />} />
                 <Route path="jobs/:jobId" element={<JobDetailPage />} />
-                <Route path="applications/*" element={<ApplicationsPage />} />
+                <Route path="applications" element={<ApplicationsPage />} />
+                <Route path="applications/:applicationId" element={<ApplicationsPage />} />
                 <Route path="evidence/*" element={<EvidencePage />} />
                 <Route path="cvs/*" element={<CVsPage />} />
                 <Route path="profile/*" element={<ProfilePage />} />

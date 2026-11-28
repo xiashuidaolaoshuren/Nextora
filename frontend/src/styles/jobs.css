@@ -193,6 +193,34 @@
   gap: var(--s6);
   align-items: start;
 }
+/* The prototype keeps everything except the original text in one right-hand column. */
+.job-details {
+  display: grid;
+  gap: var(--s6);
+  min-width: 0;
+}
+.job-attempts-body {
+  display: grid;
+  gap: var(--s3);
+}
+/* The input keeps a usable width; on a phone the level and button wrap below it. */
+.req-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.req-add > .input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.req-add > .select {
+  flex: 0 0 auto;
+  width: auto;
+}
+.req-add > .btn {
+  flex: 0 0 auto;
+}
 .orig-pane {
   position: sticky;
   top: var(--s6);
@@ -262,7 +290,11 @@
 .field-row .f-value .v {
   overflow-wrap: anywhere;
 }
+/* The value span shares the class name with the empty-state block in primitives.css; undo its box. */
 .field-row .f-value .v.empty {
+  display: block;
+  padding: 0;
+  text-align: left;
   color: var(--ink-muted);
   font-style: italic;
 }
@@ -302,6 +334,8 @@
 
 /* Dialogs */
 dialog.dlg {
+  /* Tailwind's preflight sets margin: 0 on everything, which undoes the browser's centring of modal dialogs. */
+  margin: auto;
   border: 1px solid var(--border);
   border-radius: var(--r-xl);
   padding: 0;

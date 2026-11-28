@@ -5,6 +5,7 @@ import { ErrorNotice } from '../../ui/ErrorNotice'
 import { useT } from '../../i18n/useT'
 import { toJobDetailVm } from './jobVm'
 import { FieldList } from './FieldList'
+import { JobAttempts } from './JobAttempts'
 import { RemoveJobDialog } from './RemoveJobDialog'
 import { RequirementsEditor } from './RequirementsEditor'
 import { useJob } from './useJob'
@@ -85,8 +86,11 @@ export function JobDetailPage() {
             )}
           </div>
         </section>
-        <FieldList job={job.data} />
-        <RequirementsEditor job={job.data} />
+        <div className="job-details">
+          <FieldList job={job.data} />
+          <RequirementsEditor job={job.data} />
+          <JobAttempts job={job.data} />
+        </div>
       </div>
       {removing ? <RemoveJobDialog job={job.data} onClose={() => setRemoving(false)} /> : null}
     </div>

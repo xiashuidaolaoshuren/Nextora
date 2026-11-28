@@ -140,7 +140,7 @@ export function NewJobDialog({ open, onClose }: { open: boolean; onClose: () => 
       }}
     >
       <div className="dlg-head">
-        <div>
+        <div className="od-fill">
           <h2 id="new-job-title">{t('jobs.new.title')}</h2>
           <p>{t('jobs.new.description')}</p>
         </div>

@@ -160,7 +160,7 @@ paths:
           in: query
           required: false
           schema:
-            type: string
+            $ref: '#/components/schemas/ApplicationStatus'
         - name: sort
           in: query
           required: false
@@ -210,6 +210,30 @@ paths:
       responses:
         '200':
           description: Application attempt with the current Job summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchApplication
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchApplicationRequest'
+      responses:
+        '200':
+          description: Application attempt after the attribute change; status is unchanged
           content:
             application/json:
               schema:
@@ -720,6 +744,31 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/JobSummary'
+    ApplicationStatus:
+      type: string
+      enum:
+        - saved
+        - preparing
+        - applied
+        - interviewing
+        - offer
+        - rejected
+        - withdrawn
+    PatchApplicationRequest:
+      type: object
+      description: Omitted fields are unchanged; null clears deadline or notes. Status and revision are not patchable here. submittedCvVersionId may only be null or omitted until CV pinning lands (T7-B); any other value is rejected with UNSUPPORTED_VALUE.
+      properties:
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        submittedCvVersionId:
+          type: string
+          format: uuid
+          nullable: true
     CreateApplicationRequest:
       type: object
       required:
@@ -747,6 +796,8 @@ components:
         - job
         - status
         - statusRevision
+        - deadline
+        - notes
         - appliedAt
         - submittedCvVersionId
         - createdAt
@@ -761,7 +812,7 @@ components:
         job:
           $ref: '#/components/schemas/JobSummary'
         status:
-          type: string
+          $ref: '#/components/schemas/ApplicationStatus'
         statusRevision:
           type: integer
           format: int64
@@ -834,7 +885,7 @@ components:
         replayed:
           type: boolean
         currentStatus:
-          type: string
+          $ref: '#/components/schemas/ApplicationStatus'
         statusRevision:
           type: integer
           format: int64
@@ -890,9 +941,9 @@ components:
           type: string
           format: uuid
         fromStatus:
-          type: string
+          $ref: '#/components/schemas/ApplicationStatus'
         toStatus:
-          type: string
+          $ref: '#/components/schemas/ApplicationStatus'
         occurredAt:
           type: string
           format: date-time

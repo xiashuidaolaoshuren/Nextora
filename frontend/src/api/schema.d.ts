@@ -113,7 +113,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["patchApplication"];
         trace?: never;
     };
     "/applications/{id}/status-actions": {
@@ -337,6 +337,16 @@ export interface components {
         DuplicateCheckResponse: {
             duplicates: components["schemas"]["JobSummary"][];
         };
+        /** @enum {string} */
+        ApplicationStatus: "saved" | "preparing" | "applied" | "interviewing" | "offer" | "rejected" | "withdrawn";
+        /** @description Omitted fields are unchanged; null clears deadline or notes. Status and revision are not patchable here. submittedCvVersionId may only be null or omitted until CV pinning lands (T7-B); any other value is rejected with UNSUPPORTED_VALUE. */
+        PatchApplicationRequest: {
+            /** Format: date */
+            deadline?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            submittedCvVersionId?: string | null;
+        };
         CreateApplicationRequest: {
             /** Format: uuid */
             jobId: string;
@@ -352,12 +362,12 @@ export interface components {
             /** Format: uuid */
             jobId: string;
             job: components["schemas"]["JobSummary"];
-            status: string;
+            status: components["schemas"]["ApplicationStatus"];
             /** Format: int64 */
             statusRevision: number;
             /** Format: date */
-            deadline?: string | null;
-            notes?: string | null;
+            deadline: string | null;
+            notes: string | null;
             /** Format: date-time */
             appliedAt: string | null;
             /** Format: uuid */
@@ -383,7 +393,7 @@ export interface components {
             /** Format: uuid */
             eventId: string | null;
             replayed: boolean;
-            currentStatus: string;
+            currentStatus: components["schemas"]["ApplicationStatus"];
             /** Format: int64 */
             statusRevision: number;
         };
@@ -408,8 +418,8 @@ export interface components {
             applicationId: string;
             /** Format: uuid */
             actionId: string;
-            fromStatus: string;
-            toStatus: string;
+            fromStatus: components["schemas"]["ApplicationStatus"];
+            toStatus: components["schemas"]["ApplicationStatus"];
             /** Format: date-time */
             occurredAt: string;
             note?: string | null;
@@ -634,7 +644,7 @@ export interface operations {
     listApplications: {
         parameters: {
             query?: {
-                status?: string;
+                status?: components["schemas"]["ApplicationStatus"];
                 sort?: "deadline_asc" | "deadline_desc";
             };
             header?: never;
@@ -692,6 +702,33 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Application attempt with the current Job summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    patchApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchApplicationRequest"];
+            };
+        };
+        responses: {
+            /** @description Application attempt after the attribute change; status is unchanged */
             200: {
                 headers: {
                     [name: string]: unknown;

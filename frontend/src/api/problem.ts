@@ -13,6 +13,9 @@ export interface ProblemBody {
   instance?: string
   type?: string
   errors?: FieldErrorBody[]
+  // Present on STATUS_STALE: the status and revision the server holds now.
+  currentStatus?: string
+  statusRevision?: number
 }
 
 const PROBLEM_MESSAGE_IDS = {
@@ -20,6 +23,7 @@ const PROBLEM_MESSAGE_IDS = {
   JOB_HAS_APPLICATIONS: 'errors.code.JOB_HAS_APPLICATIONS',
   CONFIRMATION_REQUIRED: 'errors.code.CONFIRMATION_REQUIRED',
   INTERACTION_REQUIRED: 'errors.code.INTERACTION_REQUIRED',
+  ACTION_ID_CONFLICT: 'errors.code.ACTION_ID_CONFLICT',
 } as const satisfies Record<string, MessageId>
 
 const FIELD_ERROR_MESSAGE_IDS = {

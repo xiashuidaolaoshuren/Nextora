@@ -109,6 +109,16 @@ describe('JobDetailPage field editing', () => {
     expect(patches(api)[0].body).toEqual({ fields: { district: null } })
   })
 
+  it('moves focus into the editor when a field is opened for editing', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({}) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Salary range (HKD)' }))
+
+    expect(screen.getByRole('spinbutton', { name: 'Minimum salary (HKD)' })).toHaveFocus()
+  })
+
   it('cancels with Escape without sending anything', async () => {
     const api = installMockApi()
     api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({}) }))
@@ -121,6 +131,39 @@ describe('JobDetailPage field editing', () => {
 
     expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument()
     expect(patches(api)).toHaveLength(0)
+  })
+
+  it('cancels a choice field with Escape too', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({}) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Work mode' }))
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Work mode' }), { key: 'Escape' })
+
+    expect(screen.queryByRole('combobox', { name: 'Work mode' })).not.toBeInTheDocument()
+    expect(patches(api)).toHaveLength(0)
+  })
+
+  it('returns focus to the row Edit button when the editor closes', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({}) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit District' }))
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'District' }), { key: 'Escape' })
+
+    expect(screen.getByRole('button', { name: 'Edit District' })).toHaveFocus()
+  })
+
+  it('shows an unset salary as not set when the server sends nulls', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ salaryMinHkdMonthly: null, salaryMaxHkdMonthly: null }) }))
+
+    const { container } = renderJob()
+
+    await screen.findByRole('button', { name: 'Edit Salary range (HKD)' })
+    expect(container.querySelector('#field-salary')).toHaveTextContent('Not set yet')
   })
 
   it('shows a salary range error beside the salary row and keeps the editor open', async () => {
@@ -259,12 +302,31 @@ describe('JobDetailPage removal', () => {
 
     expect(unsafeRequests(api)).toHaveLength(0)
   })
+
+  it('returns focus to the Remove button when the removal is cancelled', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', '/applications', () => ({ body: [] }))
+
+    renderJob()
+    const opener = await screen.findByRole('button', { name: 'Remove job…' })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog', { name: 'Remove this job?' })
+    // A browser's showModal moves focus into the dialog; the test polyfill does not, so do it here.
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    cancel.focus()
+    fireEvent.click(cancel)
+
+    expect(screen.getByRole('button', { name: 'Remove job…' })).toHaveFocus()
+  })
 })
 
 describe('JobDetailPage confirmed removal', () => {
   it('asks for a confirmation from the browser session, then deletes with the same action id', async () => {
     const api = installMockApi()
     api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', '/applications', () => ({ body: [] }))
     api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-1' } }))
     api.on('POST', '/confirmations', () => ({ body: { confirmationToken: 'tok-1' } }))
     api.on('DELETE', `/jobs/${JOB_ID}`, () => ({ status: 204 }))
@@ -299,6 +361,7 @@ describe('JobDetailPage removal failures', () => {
   })
   const openConfirmed = async (api: ReturnType<typeof installMockApi>) => {
     api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', '/applications', () => ({ body: [] }))
     api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-1' } }))
     api.on('POST', '/confirmations', () => ({ body: { confirmationToken: 'tok-1' } }))
     renderJob()

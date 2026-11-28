@@ -17,8 +17,20 @@ export function RemoveJobDialog({ job, onClose }: { job: Job; onClose: () => voi
   const ref = useRef<HTMLDialogElement>(null)
   const remove = useRemoveJob(job.id)
 
+  // The dialog is unmounted rather than closed, so the browser does not restore focus by itself.
+  // The opener is read at first render, before the modal makes the page behind it inert.
+  const opener = useRef(document.activeElement)
   useEffect(() => {
-    ref.current?.showModal()
+    const dialog = ref.current
+    if (dialog && !dialog.open) {
+      dialog.showModal()
+    }
+    const restore = opener.current
+    return () => {
+      if (restore instanceof HTMLElement && restore.isConnected) {
+        restore.focus()
+      }
+    }
   }, [])
 
   function confirm() {

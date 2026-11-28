@@ -1,8 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// Requires the real backend (no model key). Not run in this change: Docker was unavailable.
+// Requires the real backend (no model key). The database persists between runs, so each run pastes
+// text no earlier run saved; otherwise the first save would already be a duplicate.
 
-const PASTED = 'Data analyst (分析員)\n\n  Keep this indent.\n招聘：數據分析團隊'
+function pastedText(runId: string) {
+  return `Data analyst (分析員) ${runId}\n\n  Keep this indent.\n招聘：數據分析團隊`
+}
 
 async function dismissDisclosureIfShown(page: Page) {
   const dismiss = page.getByRole('button', { name: 'Got it' })
@@ -11,7 +14,8 @@ async function dismissDisclosureIfShown(page: Page) {
   }
 }
 
-test('pasted text is saved unchanged, and a repeat warns without blocking', async ({ page }) => {
+test('pasted text is saved unchanged, and a repeat warns without blocking', async ({ page }, testInfo) => {
+  const PASTED = pastedText(`${testInfo.project.name}-${Date.now()}`)
   await page.goto('/jobs')
   await dismissDisclosureIfShown(page)
 
