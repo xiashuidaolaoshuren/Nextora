@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ProblemBody } from '../../api/problem'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
@@ -22,6 +22,9 @@ export function ApplicationSheet({ applicationId, onClose }: { applicationId: st
   const events = useApplicationEvents(applicationId, application.isSuccess)
   const patch = useApplicationPatch(applicationId)
   const closeRef = useRef<HTMLButtonElement>(null)
+  // A refused edit remounts the uncontrolled inputs, so they show the saved value again, not the rejected one.
+  const [restoreEpoch, setRestoreEpoch] = useState(0)
+  const restoreOnError = { onError: () => setRestoreEpoch((n) => n + 1) }
 
   // Opening an attempt, or switching to another, puts the keyboard inside the sheet; closing it gives
   // focus back to whatever opened it, when that is still on the page.
@@ -65,15 +68,16 @@ export function ApplicationSheet({ applicationId, onClose }: { applicationId: st
         </section>
         <section className="sheet-section" aria-labelledby="sheet-details-title">
           <h3 id="sheet-details-title">{t('applications.sheet.details')}</h3>
+          {patch.isError ? <ErrorNotice problem={problemOf(patch.error)} /> : null}
           <div className="field">
             <label htmlFor="sheet-deadline">{t('applications.sheet.deadline')}</label>
             <input
-              key={`deadline-${application.data.updatedAt}`}
+              key={`deadline-${application.data.updatedAt}-${restoreEpoch}`}
               id="sheet-deadline"
               className="input"
               type="date"
               defaultValue={detail.deadline ?? ''}
-              onChange={(event) => patch.mutate({ deadline: event.target.value || null })}
+              onChange={(event) => patch.mutate({ deadline: event.target.value || null }, restoreOnError)}
             />
             <span className="help">
               <DeadlineCell deadline={detail.deadline} />
@@ -89,14 +93,14 @@ export function ApplicationSheet({ applicationId, onClose }: { applicationId: st
           <div className="field">
             <label htmlFor="sheet-notes">{t('applications.sheet.notes')}</label>
             <textarea
-              key={`notes-${application.data.updatedAt}`}
+              key={`notes-${application.data.updatedAt}-${restoreEpoch}`}
               id="sheet-notes"
               className="textarea"
               defaultValue={detail.notes ?? ''}
               onBlur={(event) => {
                 const value = event.target.value
                 if (value !== (detail.notes ?? '')) {
-                  patch.mutate({ notes: value || null })
+                  patch.mutate({ notes: value || null }, restoreOnError)
                 }
               }}
             />

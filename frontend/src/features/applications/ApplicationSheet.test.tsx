@@ -180,6 +180,22 @@ describe('ApplicationSheet details', () => {
     expect(api.requests.filter((r) => r.method === 'PATCH')[1].body).toEqual({ deadline: null })
   })
 
+  it('shows a notice and restores the saved deadline when the deadline PATCH fails', async () => {
+    const api = installMockApi()
+    mockAttempt(api)
+    api.on('PATCH', `/applications/${APP_ID}`, () => ({
+      status: 500,
+      body: { type: 'about:blank', title: 'Internal', status: 500, code: 'INTERNAL' },
+    }))
+    renderAt(<ApplicationsPage />, { path: `/applications/${APP_ID}`, routePattern: '/applications/:applicationId' })
+    const sheet = await screen.findByRole('dialog', { name: 'Data analyst' })
+
+    fireEvent.change(within(sheet).getByLabelText('Deadline'), { target: { value: '2026-12-05' } })
+
+    expect(await within(sheet).findByRole('alert')).toBeInTheDocument()
+    await waitFor(() => expect(within(sheet).getByLabelText('Deadline')).toHaveValue('2026-12-01'))
+  })
+
   it('saves notes when the box is left, with a PATCH that carries only notes', async () => {
     const api = installMockApi()
     mockAttempt(api)
@@ -360,6 +376,47 @@ describe('ApplicationSheet stale view', () => {
     const [first, second] = api.requests.filter((r) => r.method === 'POST').map((r) => r.body as { actionId: string; expectedStatusRevision: number })
     expect(second.expectedStatusRevision).toBe(3)
     expect(second.actionId).not.toBe(first.actionId)
+  })
+
+  it('refreshes the history with the other change when a stale action is refused, and resends nothing', async () => {
+    const api = installMockApi()
+    const otherChange = {
+      id: 'e3',
+      applicationId: APP_ID,
+      actionId: 'act-other',
+      fromStatus: 'interviewing',
+      toStatus: 'offer',
+      occurredAt: '2026-11-20T08:00:00Z',
+      note: 'Recorded in another tab.',
+      statusRevision: 3,
+    }
+    let history = events
+    api.on('GET', '/applications', () => ({ body: [application] }))
+    api.on('GET', `/applications/${APP_ID}`, () => ({ body: application }))
+    api.on('GET', `/applications/${APP_ID}/events`, () => ({ body: history }))
+    api.on('POST', `/applications/${APP_ID}/status-actions`, () => {
+      history = [...events, otherChange]
+      return {
+        status: 409,
+        body: { code: 'STATUS_STALE', title: 'Conflict', status: 409, currentStatus: 'offer', statusRevision: 3 },
+      }
+    })
+    renderAt(<ApplicationsPage />, { path: `/applications/${APP_ID}`, routePattern: '/applications/:applicationId' })
+    const sheet = await screen.findByRole('dialog', { name: 'Data analyst' })
+    const historyList = await within(sheet).findByRole('list', { name: 'History' })
+    expect(within(historyList).getAllByRole('listitem')).toHaveLength(3)
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Rejected' }))
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save status change' }))
+
+    await within(sheet).findByRole('alert')
+    await waitFor(() => {
+      const fresh = within(sheet).getByRole('list', { name: 'History' })
+      expect(within(fresh).getAllByRole('listitem')[0]).toHaveTextContent('Interviewing to Offer')
+    })
+    const latest = within(sheet).getByRole('list', { name: 'History' })
+    expect(within(latest).getAllByRole('listitem')[0]).toHaveTextContent('Recorded in another tab.')
+    expect(api.requests.filter((r) => r.method === 'POST')).toHaveLength(1)
   })
 })
 

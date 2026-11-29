@@ -11,7 +11,8 @@ import {
 } from './applicationVm'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { ConfirmAppliedDialog } from './ConfirmAppliedDialog'
-import { applicationQueryKey } from './useApplication'
+import { applicationEventsQueryKey, applicationQueryKey } from './useApplication'
+import { APPLICATIONS_QUERY_KEY } from './useApplications'
 import { useStatusAction, type StatusActionBody } from './useStatusAction'
 
 // Pick any status, one step or many. The picker is a pressed-state group, not an ordered stepper.
@@ -58,6 +59,9 @@ export function StatusChanger({
     queryClient.setQueryData(applicationQueryKey(applicationId), (old: Application | undefined) =>
       old ? { ...old, status: current, statusRevision: revision } : old,
     )
+    // The change that made this view stale is in the history and the list; fetch it, but never resend the action.
+    void queryClient.invalidateQueries({ queryKey: applicationEventsQueryKey(applicationId) })
+    void queryClient.invalidateQueries({ queryKey: APPLICATIONS_QUERY_KEY })
   }
 
   const approve = useMutation({
