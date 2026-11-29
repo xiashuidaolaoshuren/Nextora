@@ -156,6 +156,19 @@ describe('JobDetailPage field editing', () => {
     expect(screen.getByRole('button', { name: 'Edit District' })).toHaveFocus()
   })
 
+  it('shows a deadline as a formatted date with its hint, not the raw date', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ deadline: '2020-01-01' }) }))
+
+    const { container } = renderJob()
+
+    await screen.findByRole('button', { name: 'Edit Deadline' })
+    const row = container.querySelector('#field-deadline') as HTMLElement
+    expect(row).toHaveTextContent('1 Jan 2020')
+    expect(row).toHaveTextContent('overdue by')
+    expect(row).not.toHaveTextContent('2020-01-01')
+  })
+
   it('shows an unset salary as not set when the server sends nulls', async () => {
     const api = installMockApi()
     api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ salaryMinHkdMonthly: null, salaryMaxHkdMonthly: null }) }))

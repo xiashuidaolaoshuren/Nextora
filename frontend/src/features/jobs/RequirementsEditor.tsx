@@ -156,6 +156,7 @@ export function RequirementsEditor({ job }: { job: Job }) {
             className="input"
             type="text"
             aria-label={t('job.languages.language')}
+            placeholder={t('job.languages.placeholder')}
             value={language}
             onChange={(event) => setLanguage(event.target.value)}
           />

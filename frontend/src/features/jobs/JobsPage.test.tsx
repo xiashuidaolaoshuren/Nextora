@@ -30,6 +30,24 @@ describe('JobsPage list', () => {
     expect(within(table).getByRole('button', { name: 'Untitled job' })).toBeInTheDocument()
   })
 
+  it('shows a deadline as a formatted date with its hint, and an undated Job as No deadline', async () => {
+    const api = installMockApi()
+    api.on('GET', '/jobs', () => ({
+      body: [
+        summary({ id: 'a', title: 'Analyst', deadline: '2020-01-01' }),
+        summary({ id: 'b', title: 'Clerk' }),
+      ],
+    }))
+
+    renderAt(<JobsPage />)
+
+    const table = await screen.findByRole('table', { name: 'Jobs' })
+    expect(within(table).getByText('1 Jan 2020')).toBeInTheDocument()
+    expect(within(table).getByText('overdue by', { exact: false })).toBeInTheDocument()
+    expect(within(table).queryByText('2020-01-01')).not.toBeInTheDocument()
+    expect(within(table).getByText('No deadline')).toBeInTheDocument()
+  })
+
   it('offers a New job action when there are no Jobs yet', async () => {
     const api = installMockApi()
     api.on('GET', '/jobs', () => ({ body: [] }))

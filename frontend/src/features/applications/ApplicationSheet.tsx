@@ -29,9 +29,13 @@ export function ApplicationSheet({ applicationId, onClose }: { applicationId: st
     const opener = document.activeElement
     closeRef.current?.focus()
     return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) {
+      if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
         opener.focus()
+        return
       }
+      // No opener (a direct link): use this application's row in the list, else the page itself.
+      const row = document.querySelector<HTMLElement>(`[data-application-id="${applicationId}"]`)
+      ;(row ?? document.querySelector<HTMLElement>('main'))?.focus()
     }
   }, [applicationId])
 

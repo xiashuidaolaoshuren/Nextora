@@ -60,6 +60,21 @@ describe('JobDetailPage attempts', () => {
     expect(within(section).queryByText('Offer')).toBeNull()
   })
 
+  it('shows each attempt’s deadline as a formatted date, or No deadline when it has none', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job }))
+    api.on('GET', '/applications', () => ({
+      body: [{ ...attempt('a1', JOB_ID, 'saved'), deadline: '2020-01-01' }, attempt('a2', JOB_ID, 'applied')],
+    }))
+
+    renderJob()
+
+    const heading = await screen.findByRole('heading', { name: 'Applications' })
+    const section = heading.closest('section') as HTMLElement
+    await waitFor(() => expect(within(section).getByText('1 Jan 2020')).toBeInTheDocument())
+    expect(within(section).getByText('No deadline')).toBeInTheDocument()
+  })
+
   it('says there are no attempts yet for a Job without any', async () => {
     const api = installMockApi()
     api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job }))

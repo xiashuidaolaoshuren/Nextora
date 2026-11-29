@@ -145,6 +145,7 @@ export function ApplicationsPage() {
                     <button
                       type="button"
                       className="cell-title"
+                      data-application-id={row.id}
                       onClick={() => navigate(`/applications/${row.id}`)}
                     >
                       {row.title.kind === 'untitled' ? t('jobs.untitled') : row.title.value}

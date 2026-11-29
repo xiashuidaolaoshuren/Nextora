@@ -3,6 +3,7 @@ import { fieldErrorMessageId, type ProblemBody } from '../../api/problem'
 import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
+import { DeadlineCell } from '../applications/DeadlineCell'
 import type { Job } from './jobVm'
 import { useJobPatch, type PatchJobBody } from './useJobPatch'
 
@@ -266,6 +267,13 @@ export function FieldList({ job }: { job: Job }) {
     const raw = job[key]
     if (!raw) {
       return <span className="v empty">{t('job.field.notSet')}</span>
+    }
+    if (key === 'deadline') {
+      return (
+        <span className="v">
+          <DeadlineCell deadline={raw} />
+        </span>
+      )
     }
     const option = ENUM_OPTIONS[key]?.find((o) => o.value === raw)
     return <span className="v">{option ? t(option.labelId) : raw}</span>

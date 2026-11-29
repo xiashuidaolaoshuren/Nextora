@@ -5,6 +5,7 @@ import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { formatTimestamp } from '../common/dates'
 import { toApplicationRowVm } from '../applications/applicationVm'
+import { DeadlineCell } from '../applications/DeadlineCell'
 import { useApplications } from '../applications/useApplications'
 import { useCreateApplication } from '../applications/useCreateApplication'
 import type { Job } from './jobVm'
@@ -41,6 +42,9 @@ export function JobAttempts({ job }: { job: Job }) {
               <div className="attempt-meta">
                 <span>
                   {t('applications.cv.unknown')}
+                </span>
+                <span>
+                  <DeadlineCell deadline={row.deadline} />
                 </span>
                 <span>{formatTimestamp(row.updatedAt)}</span>
               </div>

@@ -7,6 +7,23 @@ function pastedText(runId: string) {
   return `Data analyst (分析員) ${runId}\n\n  Keep this indent.\n招聘：數據分析團隊`
 }
 
+// The disclosure is dismissed in this browser's storage. Seeding that before a page loads keeps it from
+// appearing; on a phone-width screen an open sheet would otherwise cover its button.
+async function skipDisclosure(page: Page) {
+  const res = await page.request.get('/api/v1/workspace')
+  const { disclosureVersion } = (await res.json()) as { disclosureVersion: number }
+  await page.addInitScript(
+    ([key, version]) => {
+      try {
+        globalThis.localStorage.setItem(key, version)
+      } catch {
+        // Storage can be blocked; the banner then shows as before.
+      }
+    },
+    ['nextora.disclosure.dismissedVersion', String(disclosureVersion)] as const,
+  )
+}
+
 async function dismissDisclosureIfShown(page: Page) {
   const dismiss = page.getByRole('button', { name: 'Got it' })
   if (await dismiss.isVisible().catch(() => false)) {
@@ -16,6 +33,7 @@ async function dismissDisclosureIfShown(page: Page) {
 
 test('pasted text is saved unchanged, and a repeat warns without blocking', async ({ page }, testInfo) => {
   const PASTED = pastedText(`${testInfo.project.name}-${Date.now()}`)
+  await skipDisclosure(page)
   await page.goto('/jobs')
   await dismissDisclosureIfShown(page)
 
@@ -27,6 +45,8 @@ test('pasted text is saved unchanged, and a repeat warns without blocking', asyn
   await expect(original).toBeVisible()
   expect(await original.locator('.orig-text p').allTextContents()).toEqual(PASTED.split('\n'))
 
+  await skipDisclosure(page)
+
   await page.goto('/jobs')
   await page.getByRole('button', { name: 'New job' }).first().click()
   await page.getByRole('textbox', { name: 'Job text (required)' }).fill(PASTED)
@@ -37,6 +57,7 @@ test('pasted text is saved unchanged, and a repeat warns without blocking', asyn
 })
 
 test('a manually entered Job can be removed after confirmation', async ({ page }) => {
+  await skipDisclosure(page)
   await page.goto('/jobs')
   await dismissDisclosureIfShown(page)
 
@@ -54,6 +75,7 @@ test('a manually entered Job can be removed after confirmation', async ({ page }
 })
 
 test('a Job with an application cannot be removed and keeps its record', async ({ page }) => {
+  await skipDisclosure(page)
   await page.goto('/jobs')
   await dismissDisclosureIfShown(page)
 

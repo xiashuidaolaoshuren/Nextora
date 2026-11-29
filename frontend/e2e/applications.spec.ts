@@ -2,6 +2,23 @@ import { expect, test, type Page } from '@playwright/test'
 
 // Requires the real backend (no model key). Creates its own Jobs and attempts through the API and the UI.
 
+// The disclosure is dismissed in this browser's storage. Seeding that before a page loads keeps it from
+// appearing; on a phone-width screen an open sheet would otherwise cover its button.
+async function skipDisclosure(page: Page) {
+  const res = await page.request.get('/api/v1/workspace')
+  const { disclosureVersion } = (await res.json()) as { disclosureVersion: number }
+  await page.addInitScript(
+    ([key, version]) => {
+      try {
+        globalThis.localStorage.setItem(key, version)
+      } catch {
+        // Storage can be blocked; the banner then shows as before.
+      }
+    },
+    ['nextora.disclosure.dismissedVersion', String(disclosureVersion)] as const,
+  )
+}
+
 async function dismissDisclosureIfShown(page: Page) {
   const dismiss = page.getByRole('button', { name: 'Got it' })
   if (await dismiss.isVisible().catch(() => false)) {
@@ -30,6 +47,7 @@ async function eventCount(page: Page, applicationId: string): Promise<number> {
 
 test('an attempt started from a Job page records each status change once, with its history', async ({ page }) => {
   const jobId = await createJob(page, { title: 'Attempt role', hiringCompany: 'Acme', deadline: '2020-01-01' })
+  await skipDisclosure(page)
   await page.goto(`/jobs/${jobId}`)
   await dismissDisclosureIfShown(page)
 
@@ -51,6 +69,7 @@ test('an attempt started from a Job page records each status change once, with i
 test('moving an attempt to Applied needs explicit confirmation and is recorded once', async ({ page }) => {
   const jobId = await createJob(page, { title: 'Applied role', hiringCompany: 'Beta' })
   const applicationId = await createAttempt(page, jobId)
+  await skipDisclosure(page)
   await page.goto(`/applications/${applicationId}`)
   await dismissDisclosureIfShown(page)
 
@@ -70,6 +89,7 @@ test('moving an attempt to Applied needs explicit confirmation and is recorded o
 test('a change made from an out-of-date view is not applied and the current status is shown', async ({ page }) => {
   const jobId = await createJob(page, { title: 'Stale role', hiringCompany: 'Gamma' })
   const applicationId = await createAttempt(page, jobId)
+  await skipDisclosure(page)
   await page.goto(`/applications/${applicationId}`)
   await dismissDisclosureIfShown(page)
   const sheet = page.getByRole('dialog', { name: 'Stale role' })
@@ -105,6 +125,8 @@ test('a lost response is retried unchanged and reported as already done, with on
     await route.continue()
   })
 
+  await skipDisclosure(page)
+
   await page.goto(`/applications/${applicationId}`)
   await dismissDisclosureIfShown(page)
   const sheet = page.getByRole('dialog', { name: 'Retry role' })
@@ -118,11 +140,14 @@ test('a lost response is retried unchanged and reported as already done, with on
 
 test('a second attempt for the same Job is kept alongside the first', async ({ page }) => {
   const jobId = await createJob(page, { title: 'Repeat role', hiringCompany: 'Epsilon' })
+  await skipDisclosure(page)
   await page.goto(`/jobs/${jobId}`)
   await dismissDisclosureIfShown(page)
 
   await page.getByRole('button', { name: 'Start an application' }).click()
   await expect(page.getByRole('dialog', { name: 'Repeat role' })).toBeVisible()
+
+  await skipDisclosure(page)
 
   await page.goto(`/jobs/${jobId}`)
   await page.getByRole('button', { name: 'Start an application' }).click()

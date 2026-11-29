@@ -105,6 +105,22 @@ describe('ApplicationSheet', () => {
     expect(screen.getByRole('button', { name: 'Data analyst' })).toHaveFocus()
   })
 
+  it('returns focus to the application’s row when it was opened by a direct link, with no opener', async () => {
+    const api = installMockApi()
+    api.on('GET', '/applications', () => ({ body: [application] }))
+    api.on('GET', `/applications/${APP_ID}`, () => ({ body: application }))
+    api.on('GET', `/applications/${APP_ID}/events`, () => ({ body: events }))
+
+    renderAt(<ApplicationsPage />, { path: `/applications/${APP_ID}`, routePattern: '/applications/:applicationId?' })
+    const sheet = await screen.findByRole('dialog', { name: 'Data analyst' })
+    await screen.findByRole('button', { name: 'Data analyst' })
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close application' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Data analyst' })).toHaveFocus()
+  })
+
   it('closes with Escape, but leaves Escape to a confirmation dialog open over it', async () => {
     const api = installMockApi()
     api.on('GET', '/applications', () => ({ body: [application] }))

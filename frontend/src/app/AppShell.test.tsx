@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import en from '../i18n/catalogs/en.json'
 import { renderWithIntl } from '../test/renderWithIntl'
@@ -33,6 +33,49 @@ function workspaceResponse(overrides: Record<string, unknown> = {}) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+function ScrollProbe() {
+  const navigate = useNavigate()
+  return (
+    <>
+      <button type="button" onClick={() => navigate('/jobs/1')}>go job</button>
+      <button type="button" onClick={() => navigate('/applications/x')}>go application</button>
+      <button type="button" onClick={() => navigate('/applications')}>go list</button>
+    </>
+  )
+}
+
+describe('AppShell page changes', () => {
+  it('starts a different page at the top, but keeps the position when only the sheet opens or closes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => workspaceResponse()))
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    renderWithIntl(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/jobs']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="*" element={<ScrollProbe />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    scrollTo.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'go job' }))
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    scrollTo.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'go application' }))
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    scrollTo.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'go list' }))
+    expect(scrollTo).not.toHaveBeenCalled()
+    scrollTo.mockRestore()
+  })
 })
 
 describe('AppShell status', () => {

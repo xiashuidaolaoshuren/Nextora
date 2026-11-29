@@ -8,6 +8,7 @@ import { useT } from '../../i18n/useT'
 import { filterJobs, sortJobs, type JobSort } from './jobList'
 import { toJobRowVm } from './jobVm'
 import { NewJobDialog } from './NewJobDialog'
+import { DeadlineCell } from '../applications/DeadlineCell'
 import { useJobs } from './useJobs'
 
 // The client throws the parsed Problem body; anything else (for example a network failure) has no code.
@@ -111,7 +112,9 @@ export function JobsPage() {
                       </button>
                       {row.company ? <span className="cell-sub">{row.company}</span> : null}
                     </td>
-                    <td>{row.deadline ?? t('jobs.deadline.none')}</td>
+                    <td>
+                      <DeadlineCell deadline={row.deadline} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
