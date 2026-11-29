@@ -42,3 +42,5 @@ The browser shell ports the prototype's brand, two-group navigation, always-visi
 - search, tables and the Jobs and Applications screens themselves (T3-F onward).
 
 The sidebar status line now reads the workspace response: "Claude ready" was hard-coded in the prototype, so it appears only when the backend reports an available provider.
+
+Manual Job entry does not require a title. The prototype marks "Job title (required)"; the workspace core plan (T3-F) and the design spec (extracted `title` is nullable) let a Candidate save any one filled-in detail, so the implemented dialog requires at least one of title, company, district, deadline or work mode.

@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { IntlProvider } from 'react-intl'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import en from '../i18n/catalogs/en.json'
+import { formattingLocale } from '../i18n/locale'
 import { JobDraftProvider } from '../features/jobs/JobDraftContext'
 
 // Renders a feature inside the same providers the app uses, at a given route.
@@ -15,7 +16,7 @@ export function renderAt(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <IntlProvider locale="en" defaultLocale="en" messages={en}>
+      <IntlProvider locale={formattingLocale('en')} defaultLocale="en" messages={en}>
         <JobDraftProvider>
           <MemoryRouter initialEntries={[path]}>
             <Routes>

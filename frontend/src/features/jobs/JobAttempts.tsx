@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import type { ProblemBody } from '../../api/problem'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
+import { useIntl } from 'react-intl'
 import { formatTimestamp } from '../common/dates'
 import { toApplicationRowVm } from '../applications/applicationVm'
 import { DeadlineCell } from '../applications/DeadlineCell'
@@ -13,6 +14,7 @@ import type { Job } from './jobVm'
 // Attempts for this Job only. Each keeps its own status and history; starting one needs no model action.
 export function JobAttempts({ job }: { job: Job }) {
   const t = useT()
+  const { locale } = useIntl()
   const navigate = useNavigate()
   const applications = useApplications()
   const create = useCreateApplication()
@@ -46,7 +48,7 @@ export function JobAttempts({ job }: { job: Job }) {
                 <span>
                   <DeadlineCell deadline={row.deadline} />
                 </span>
-                <span>{formatTimestamp(row.updatedAt)}</span>
+                <span>{formatTimestamp(row.updatedAt, locale)}</span>
               </div>
             </div>
           </button>

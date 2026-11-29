@@ -1,3 +1,4 @@
+import { compareDeadlines } from '../common/dates'
 import type { ApplicationStatus } from './applicationVm'
 
 export type ApplicationSort = 'deadline' | 'recent'
@@ -32,16 +33,5 @@ export function sortApplications<T extends ApplicationListRow>(rows: T[], sort: 
   if (sort === 'recent') {
     return copy.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
-  return copy.sort((a, b) => {
-    if (a.deadline === b.deadline) {
-      return 0
-    }
-    if (a.deadline === null) {
-      return 1
-    }
-    if (b.deadline === null) {
-      return -1
-    }
-    return a.deadline.localeCompare(b.deadline)
-  })
+  return copy.sort((a, b) => compareDeadlines(a.deadline, b.deadline))
 }

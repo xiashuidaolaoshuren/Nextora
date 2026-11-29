@@ -41,9 +41,9 @@ export function todayInHongKong(now: Date): string {
   return `${value('year')}-${value('month')}-${value('day')}`
 }
 
-// A calendar date, shown without any time-zone shift.
-export function formatDate(isoDate: string): string {
-  return new Intl.DateTimeFormat('en-HK', {
+// A calendar date in the active locale, shown without any time-zone shift.
+export function formatDate(isoDate: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: 'UTC',
     day: 'numeric',
     month: 'short',
@@ -51,9 +51,9 @@ export function formatDate(isoDate: string): string {
   }).format(new Date(`${isoDate}T00:00:00Z`))
 }
 
-// An instant, shown in Hong Kong time.
-export function formatTimestamp(isoInstant: string): string {
-  return new Intl.DateTimeFormat('en-HK', {
+// An instant in the active locale, shown in Hong Kong time.
+export function formatTimestamp(isoInstant: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: 'Asia/Hong_Kong',
     day: 'numeric',
     month: 'short',
@@ -62,4 +62,18 @@ export function formatTimestamp(isoInstant: string): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(new Date(isoInstant))
+}
+
+// Soonest deadline first, with undated items last. Shared by every list that sorts by deadline.
+export function compareDeadlines(a: string | null, b: string | null): number {
+  if (a === b) {
+    return 0
+  }
+  if (a === null) {
+    return 1
+  }
+  if (b === null) {
+    return -1
+  }
+  return a.localeCompare(b)
 }

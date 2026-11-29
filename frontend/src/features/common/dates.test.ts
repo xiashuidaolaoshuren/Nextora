@@ -26,10 +26,15 @@ describe('todayInHongKong', () => {
 
 describe('date formatting', () => {
   it('formats a calendar date without shifting it by a time zone', () => {
-    expect(formatDate('2026-11-20')).toBe('20 Nov 2026')
+    expect(formatDate('2026-11-20', 'en-HK')).toBe('20 Nov 2026')
   })
 
   it('formats a timestamp in Hong Kong time', () => {
-    expect(formatTimestamp('2026-11-20T15:59:00Z')).toContain('23:59')
+    expect(formatTimestamp('2026-11-20T15:59:00Z', 'en-HK')).toContain('23:59')
+  })
+
+  it('formats a date in the active locale rather than always in English', () => {
+    expect(formatDate('2026-11-20', 'zh-HK')).toContain('11月')
+    expect(formatTimestamp('2026-11-20T15:59:00Z', 'zh-HK')).toContain('11月')
   })
 })

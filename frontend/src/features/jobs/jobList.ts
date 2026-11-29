@@ -1,3 +1,4 @@
+import { compareDeadlines } from '../common/dates'
 import type { JobSummary } from './jobVm'
 
 export type JobSort = 'deadline' | 'recent' | 'title'
@@ -31,12 +32,5 @@ export function sortJobs(jobs: JobSummary[], sort: JobSort): JobSummary[] {
       return ta.localeCompare(tb)
     })
   }
-  return copy.sort((a, b) => {
-    const da = a.deadline ?? null
-    const db = b.deadline ?? null
-    if (da === null || db === null) {
-      return da === db ? 0 : da === null ? 1 : -1
-    }
-    return da.localeCompare(db)
-  })
+  return copy.sort((a, b) => compareDeadlines(a.deadline ?? null, b.deadline ?? null))
 }

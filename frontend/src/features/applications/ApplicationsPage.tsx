@@ -10,6 +10,7 @@ import { EmptyState } from '../../ui/EmptyState'
 import { PageHead } from '../../ui/PageHead'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import type { ProblemBody } from '../../api/problem'
+import { useIntl } from 'react-intl'
 import { formatTimestamp } from '../common/dates'
 import { DeadlineCell } from './DeadlineCell'
 import { toApplicationRowVm } from './applicationVm'
@@ -22,6 +23,7 @@ function problemOf(error: unknown): ProblemBody | null {
 
 export function ApplicationsPage() {
   const t = useT()
+  const { locale } = useIntl()
   const navigate = useNavigate()
   const { applicationId } = useParams()
   const applications = useApplications()
@@ -166,7 +168,7 @@ export function ApplicationsPage() {
                   <td>
                     <DeadlineCell deadline={row.deadline} />
                   </td>
-                  <td>{formatTimestamp(row.updatedAt)}</td>
+                  <td>{formatTimestamp(row.updatedAt, locale)}</td>
                 </tr>
               ))}
             </tbody>
