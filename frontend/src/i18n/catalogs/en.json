@@ -75,6 +75,7 @@
   "jobs.new.mode.paste": "Paste text",
   "jobs.new.mode.manual": "Enter manually",
   "jobs.new.manual.title": "Job title",
+  "jobs.new.manual.needOne": "Enter at least one detail about the job: title, company, district, deadline or work mode.",
   "jobs.new.manual.company": "Hiring company",
   "jobs.new.manual.district": "District",
   "jobs.new.manual.deadline": "Deadline",

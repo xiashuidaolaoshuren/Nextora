@@ -185,7 +185,7 @@ describe('NewJobDialog manual entry', () => {
 
     renderAt(<NewJobDialog open onClose={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Job title (required)' }), { target: { value: 'Tracker role' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Job title' }), { target: { value: 'Tracker role' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save job' }))
 
     await waitFor(() => expect(api.requests.some((r) => r.method === 'POST' && r.path === '/jobs')).toBe(true))
@@ -193,14 +193,32 @@ describe('NewJobDialog manual entry', () => {
     expect(api.requests.find((r) => r.path === '/jobs')?.body).toEqual({ fields: { title: 'Tracker role' } })
   })
 
-  it('asks for a title locally and sends nothing', async () => {
+  it('saves a company-only Job with no title, without a duplicate check', async () => {
+    const api = installMockApi()
+    api.on('GET', '/jobs', () => ({ body: [] }))
+    api.on('POST', '/jobs', ({ body }) => ({
+      status: 201,
+      body: { job: { ...(body as object), id: '66666666-6666-4666-8666-666666666666', status: 'manual', createdAt: '2026-11-20T08:00:00Z', updatedAt: '2026-11-20T08:00:00Z' }, possibleDuplicates: [] },
+    }))
+
+    renderAt(<NewJobDialog open onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hiring company' }), { target: { value: 'Acme' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save job' }))
+
+    await waitFor(() => expect(api.requests.some((r) => r.method === 'POST' && r.path === '/jobs')).toBe(true))
+    expect(api.requests.some((r) => r.path === '/jobs/duplicate-check')).toBe(false)
+    expect(api.requests.find((r) => r.path === '/jobs')?.body).toEqual({ fields: { hiringCompany: 'Acme' } })
+  })
+
+  it('asks for at least one detail locally when every manual field is blank, and sends nothing', async () => {
     const api = installMockApi()
 
     renderAt(<NewJobDialog open onClose={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save job' }))
 
-    expect(await screen.findByText('This field is required.')).toBeInTheDocument()
+    expect(await screen.findByText('Enter at least one detail about the job: title, company, district, deadline or work mode.')).toBeInTheDocument()
     expect(api.requests).toHaveLength(0)
   })
 
@@ -219,11 +237,11 @@ describe('NewJobDialog manual entry', () => {
 
     renderAt(<NewJobDialog open onClose={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Job title (required)' }), { target: { value: 'Tracker role' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Job title' }), { target: { value: 'Tracker role' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Source link (optional)' }), { target: { value: 'ftp://nope' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save job' }))
 
     expect(await screen.findByText('Enter a web address that starts with http:// or https://.')).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Job title (required)' })).toHaveValue('Tracker role')
+    expect(screen.getByRole('textbox', { name: 'Job title' })).toHaveValue('Tracker role')
   })
 })

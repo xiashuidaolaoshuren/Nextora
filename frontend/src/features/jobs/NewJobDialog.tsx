@@ -78,8 +78,9 @@ export function NewJobDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (!manual && draft.text.trim() === '') {
       local.text = t(fieldErrorMessageId('BLANK'))
     }
-    if (manual && draft.title.trim() === '') {
-      local.title = t(fieldErrorMessageId('BLANK'))
+    // A manual Job needs at least one filled-in detail; the title itself is optional.
+    if (manual && Object.keys(manualFields(draft)).length === 0) {
+      local.title = t('jobs.new.manual.needOne')
     }
     setFormError(null)
     setFieldErrors(local)
@@ -189,7 +190,7 @@ export function NewJobDialog({ open, onClose }: { open: boolean; onClose: () => 
           <>
             <div className="field">
               <label htmlFor="nj-title">
-                {t('jobs.new.manual.title')} <span className="req">{t('jobs.new.required')}</span>
+                {t('jobs.new.manual.title')}
               </label>
               <input
                 id="nj-title"
