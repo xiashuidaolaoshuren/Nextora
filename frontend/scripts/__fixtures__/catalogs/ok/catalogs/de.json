@@ -1,0 +1,5 @@
+{
+  "shell.brand": "Nextora",
+  "shell.greeting": "Hallo {name}",
+  "shell.count": "{count, plural, one {# Stelle} other {# Stellen}}"
+}

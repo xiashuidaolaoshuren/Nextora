@@ -1,0 +1,44 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./od-layout.css";
+@import "./shell.css";
+@import "./primitives.css";
+@import "./jobs.css";
+@import "./applications.css";
+
+/* Tailwind is installed for later feature work; its theme reads the same tokens. */
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-card: var(--card);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-hover: var(--hover);
+  --color-focus: var(--focus);
+  --color-pass: var(--pass);
+  --color-pass-ink: var(--pass-ink);
+  --color-pass-tint: var(--pass-tint);
+  --color-conflict: var(--conflict);
+  --color-conflict-ink: var(--conflict-ink);
+  --color-conflict-tint: var(--conflict-tint);
+  --color-unknown: var(--unknown);
+  --color-unknown-ink: var(--unknown-ink);
+  --color-unknown-tint: var(--unknown-tint);
+  --color-stale: var(--stale);
+  --color-stale-ink: var(--stale-ink);
+  --color-stale-tint: var(--stale-tint);
+  --color-pending: var(--pending);
+  --color-pending-ink: var(--pending-ink);
+  --color-pending-tint: var(--pending-tint);
+  --color-transfer: var(--transfer);
+  --color-transfer-ink: var(--transfer-ink);
+  --color-transfer-tint: var(--transfer-tint);
+  --font-serif: var(--font-serif);
+  --font-sans: var(--font-sans);
+}

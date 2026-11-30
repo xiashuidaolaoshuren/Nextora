@@ -1,0 +1,416 @@
+# Implementation plan: Workspace core
+
+- **Spec:** [Workspace Core: Design Spec](../specs/2026-11-11-workspace-core-design.md)
+- **Created:** 2026-11-23
+- **Status:** Proposed for approval. This is the type-1 task map, not authorization to implement.
+- **Goal:** A Candidate can save a Job, understand its conditions and supporting evidence, and track a real Application attempt locally. Deliver the manual path first; model assistance is optional and never required to track an Application.
+
+## Discovery and scope
+
+- **Reuse:** [CONTEXT.md](../../../CONTEXT.md) for domain terms, [ADRs 0001–0007](../../adr/) for boundaries, and the [UI brief](../../design/ui-brief.md) and [prototype notes](../../design/prototype-notes.md) for presentation and known gaps. The tracked tree contains documentation only; there are no runtime modules, tests, or toolchain files to extend. The spec still says “Draft for review”; this plan treats the user's system-design completion as the handoff to planning. It does not change the spec's status or content.
+- **Constraints:** One Spring Boot application, one PostgreSQL database, local file storage, one same-origin browser app, no telemetry. Every domain operation is reachable through the public backend API. Every user-owned record is scoped to `CurrentUser`; UI state and opaque IDs are not ownership checks. The spec governs behavior when the prototype differs.
+- **Anti-goals:** No reuse of prototype or reference-product code/assets, no fetching source links, no OCR, no scores or bands, no generated application materials, no hosted auth, no agent, and no import or restore. English ships; Chinese inputs work without script conversion. Prototype sample controls are not production features.
+
+## Planning decisions
+
+| Spec open item | Decision for this plan |
+|---|---|
+| Java and Spring Boot | Eclipse Temurin Java **25 LTS**, Spring Boot **4.1.3**, Maven Wrapper, Spring MVC and explicit Spring JDBC queries/transactions. Use PostgreSQL **18** in Compose and Testcontainers, and Flyway for incremental schema changes. [Java LTS roadmap](https://adoptium.net/support/), [Boot requirements](https://docs.spring.io/spring-boot/4.1/system-requirements.html), [4.1.3 release](https://github.com/spring-projects/spring-boot/releases/tag/v4.1.3). |
+| Web and API tooling | React + TypeScript (Vite, npm lockfile), Tailwind and shadcn/ui. OpenAPI 3.0.3 contract checked in and served from the backend; generate TypeScript paths with [`openapi-typescript`](https://openapi-ts.dev/) and use `openapi-fetch` for transport. Validate actual HTTP requests/responses against the contract; generated types alone do not prove conformance. JUnit and Testcontainers for server tests, Vitest/Testing Library for component behavior, Playwright for real browser-to-backend checks. Pin remaining tool versions at bootstrap. |
+| Provider SDK | Use the official [`com.anthropic:anthropic-java:3.5.0`](https://github.com/anthropics/anthropic-sdk-java/releases/tag/v3.5.0) inside the Claude adapter only. Its Messages API supports structured responses and explicit client timeouts/retries. Use `ANTHROPIC_API_KEY` and a configurable model (`ANTHROPIC_MODEL`, default `claude-opus-5-5`); no implicit credentials. T8 verifies the pinned dependency and wire behavior locally before the adapter is used. No live calls for this plan. |
+| CV storage and deletion marker | Local directory in a Compose volume, opaque per-owner file keys behind `CvFileStore`, no direct serving from that directory. PostgreSQL stores extracted text, metadata and lifecycle state. Use [Apache Tika 3.3.3](https://tika.apache.org/) with only the required PDF/Word parsers; verify PDF, DOC and DOCX on fixtures in T7-B. Deleted marker retains ID, owner, lifecycle state and deletion timestamp for history; no filename, label, text, file key, or parent metadata on the marker. |
+| Eligibility rule table | A versioned, allowlisted recognizer over explicit English and Chinese conditions; unrecognized or ambiguous wording remains `unknown`. The first supported families and representative fixtures are below. Keep recognition distinct from comparison; an extracted `mandatory` flag is not evidence of a mandatory condition. |
+| Extraction quality set | Check in author-written, privacy-safe representative HK ads: at least one English, one Traditional Chinese and one mixed ad, plus ambiguity and poor-structure cases. Use fictional companies and expected fields/quotes. Add real ads only with permission to keep and send them. The live evaluation is opt-in and outside normal verification. |
+| Export and delete-all | Versioned ZIP: UTF-8 `manifest.json`, machine-readable JSON by resource, and unchanged available CV files under opaque IDs with a manifest mapping. Include retained markers and call metadata, not secrets, internal paths or provider payloads. No import/restore promise. Delete-all clears the Candidate's app-managed records/files, including retained markers, pending cleanup and call logs, but cannot retract downloaded exports or already-sent provider data. |
+| Language and preferences | Use explicit comparable values only. Compare language levels on one recognized ordered scale per language; spoken and written qualifiers not represented by the profile stay `unknown`. Compare district/work mode/employment type/desired level by normalized codes; compare a salary floor only with an explicit comparable HKD pay period (use monthly HKD in v1; a range straddling the floor is `unknown`). Target roles are stored preferences, not an eligibility rule. See the fit and preference boundaries below. |
+| Translation | Use [`react-intl` / FormatJS](https://formatjs.github.io/docs/react-intl/) and ICU JSON messages with named arguments and plurals. Scan visible text and accessibility attributes for uncataloged literals; extract ID usage, validate ICU syntax, and compare keys with every non-test catalog. Use `Intl` for locale-aware dates/numbers with an English fallback and HK timezone for assessment/deadline dates. Pseudo-locale is test-only. Chinese catalog content/review stays deferred (spec §14.9). |
+
+**Planning choices to review at approval.** The spec asks for an employment-type preference comparison (§7.5) but does not list a matching profile field (§6); add an optional `preferredEmploymentTypes` list, never infer it. Record the salary floor as monthly HKD and never infer periods for a Job. Expose confirmed Job removal only for Jobs without Applications (`JOB_HAS_APPLICATIONS` otherwise), so removing an original cannot silently erase tracking history. Export and delete-all get a minimal settings surface: they are in product scope (§11), although excluded from the prototype brief. Direct moves to `applied` remain allowed but require backend-verified confirmation (§15.1); the tracker never submits an external application.
+
+### Initial deterministic rules and fixture boundaries
+
+| Family | Supported comparison | Must remain unknown / never become a failure by inference |
+|---|---|---|
+| HK work rights | Explicit permanent-residency requirement (e.g. “Hong Kong permanent residents only” / “只限香港永久性居民”); explicit current permission; explicit employer sponsorship **to start**. Evaluate each against its own self-reported fact. For a combined no-sponsorship-now-or-future condition, assess a definite start contradiction if known, but never infer a future fact or report a full pass from start alone. | HKID alone, visa labels or notes, restricted permission when its effect cannot be established, and unspecified or solely future sponsorship. |
+| Languages | Recognized language and level, including Cantonese, English and Mandarin; compare only matching scope and a shared ordered level (e.g. basic, conversational, proficient, fluent). Define deliberate EN/ZH phrase-to-level mappings and test their equality boundaries. | Omitted languages, incomparable notions of proficiency, and requirements with unsupported modality or qualifiers. |
+| Graduation | Explicit cohorts, date ranges and recognizable relative windows (e.g. “graduated within the past two years” / “須於過去兩年內畢業”). Select most recent completed degree in scope; consider expected dates only if explicitly allowed. Honor an explicit reference date or resolvable event; otherwise only an unstated reference falls back to HK assessment date. For month precision, assess the entire possible date interval. | Invitations or vague recency, a named event with no date, only expected graduation when completion is required, and a month that straddles a cutoff. An expected date never becomes completed when time passes. |
+| Full-time Work Experience | Explicit comparable inclusive total caps (e.g. “no more than two years of full-time work experience” / “全職工作經驗不得超過兩年”). Compare total months, including zero; exactly 24 months passes a two-year cap. | Post-graduation or role-specific totals when the profile cannot establish comparability. Ordinary minima and level descriptions are informational, not v1 eligibility caps. |
+| Preference Match | Separate `match`, `mismatch`, or `unknown` results, including desired level versus the Job's explicit level. For comparable salary range, all at/above floor matches and all below mismatches. | A missing or partially comparable value never becomes an eligibility result; graduation and experience never set desired level. |
+
+Start with positive, negative and near-miss fixtures for these families; require an exact original substring **and** code recognition for an unreviewed extracted condition to establish an outcome. Exact means no script conversion, whitespace normalization, or case-folding of the quote check. A separate duplicate key or sanitization may normalize a copy; neither may supply a quote offset in the original. Highlight only verified spans; show an unverified quote as such, with no fabricated highlight.
+
+## Subsystem and file map
+
+All **Create** paths below are provisional; a brace or suffix describes a small group of related files, not one file. Backend paths in the table are relative to `backend/src/main/java/com/nextora/workspace/` unless otherwise specified. Tests mirror the corresponding modules/features. Implementations call module facades, not another module's repositories.
+
+| Subsystem / path | Action | Responsibility | Public surface |
+|---|---|---|---|
+| Runtime: `compose.yaml`, `.env.example`, `backend/Dockerfile` | Create | Local startup, environment contract and repeatable build/image | `docker compose up --build`; one loopback app port, no host database/file-store port |
+| Runtime: `backend/pom.xml`, Maven Wrapper files, `WorkspaceApplication.java` | Create | Pin build/toolchain; boot the modular monolith | Maven test/verify; single server entrypoint |
+| Contract: `api/openapi.yaml` | Create | Versioned wire schema and stable operation IDs | `GET /api/v1/openapi.yaml`; resources below |
+| Common: `common/CurrentUser.java`, `LocalCurrentUser.java`, `OwnerWorkGate.java` | Create | Resolve Candidate; implement fixed local user; coordinate owned writes, publication and purge | `CurrentUser.userId()`, `OwnerWorkGate` transaction and admission contracts |
+| Common: `common/api/ProblemMapper.java`, `common/approval/ActionConfirmation.java` | Create | Map typed failures to codes; independently issue/verify action-bound confirmations | Problem response; `issue(intent)` / `verify(token, intent)` on trusted interaction path |
+| Persistence: `backend/src/main/resources/db/migration/V*__*.sql` | Create incrementally | Create schemas, owner-qualified references, revision and lifecycle state | Flyway schema history; never rewrite applied migrations |
+| Profile: `profile/ProfileService.java`, `ProfileRepository.java`, `ProfileController.java`, `WorkRightsStatements.java` | Create | Read/edit facts and preferences; map explicit situation IDs to facts | `ProfileService.get`, `patch`, `applyWorkRightsStatement` |
+| Jobs: `job/JobService.java`, `JobRepository.java`, `JobController.java`, `JobTextPolicy.java`, `JobExtractionService.java`, `SourceQuoteVerifier.java` | Create | Own Job text/structure and lifecycle; separate duplicate/sanitization, extraction, quote checking | `JobService.find`, `list`, `requirementsSnapshot`; job REST operations |
+| Tracker: `tracker/ApplicationService.java`, `ApplicationRepository.java`, `ApplicationController.java`, `StatusActionService.java` | Create | Own attempts, references, deadline and status/history transactions | application REST operations; owner-scoped snapshot for export |
+| CVs: `cv/CvService.java`, `CvRepository.java`, `CvController.java`, `CvFileStore.java`, `CvTextExtractor.java`, `CvDeletionService.java` | Create | Own versions and access; read/write file bytes; extract text locally; resume cleanup | `CvService.find`, `getSelectableVersion`, `withSuggestionAdmission`, `publishIfAvailable`; CV REST operations |
+| Evidence: `evidence/EvidenceService.java`, `EvidenceRepository.java`, `EvidenceController.java`, `EvidenceSuggestionService.java` | Create | Own Evidence Items, review and confirmed-input revision; orchestrate suggestions under CV lifecycle guard | `EvidenceService.confirmedSnapshot`, `saveSuggestions`; evidence REST operations |
+| Matching: `matching/EligibilityRules.java`, `ConditionRecognizer.java`, `PreferenceComparisons.java`, `MatchService.java`, `EvidenceFitService.java`, `MatchController.java` | Create | Compute local checks; publish revision-bound mappings; return the combined view | `MatchService.get(jobId)`, `EvidenceFitService.refresh(jobId, confirmation)`; match REST operations |
+| Provider: `llm/LlmGateway.java`, `TaskProvider.java`, `ClaudeTaskProvider.java`, `LlmCallLog.java`, `backend/src/main/resources/llm/` | Create | Admit typed tasks, run bounded attempts, adapt the SDK, log metadata, store prompts/schemas | task methods `extractJob`, `suggestEvidence`, `mapRequirements`; `availability()` |
+| Data controls: `workspace/WorkspaceDataController.java`, `WorkspaceExportService.java`, `WorkspacePurgeService.java` | Create | Coordinate owned snapshots, portable export and resumable delete-all through facades | export, purge and purge-status REST operations |
+| Web shell: `frontend/package.json`, config/lockfiles, `frontend/src/app/`, `frontend/src/styles/tokens.css` | Create | Toolchain, routing and shell, style primitives | Vite app; feature routes and test/check scripts |
+| Web contract and catalog: `frontend/src/api/{client.ts,schema.d.ts}`, `frontend/src/i18n/`, `frontend/scripts/check-catalogs.mjs` | Create | Serve typed same-origin requests; map codes to whole catalog messages; enforce catalog policy | typed `api`, `t(id, args)`, `npm run check:catalogs`; generated schema not hand-edited |
+| Web features: `frontend/src/features/{jobs,applications,profile,matching,cvs,evidence,workspace-data}/` | Create | Render/edit each feature's public view and states without duplicating backend rules | Jobs home plus the six workspace screens and settings actions |
+| Verification: `backend/src/test/`, `frontend/e2e/`, `fixtures/extraction/`, `README.md` | Create | Persistence/contract and browser verification, permission-safe eval fixtures, contributor/privacy instructions | `./mvnw verify`, `npm run check`, `npm run test:e2e`; opt-in evaluation instructions |
+| Hygiene: [`.gitignore`](../../../.gitignore) | Modify (verified) | Ignore credentials and build/local data artifacts while preserving the prototype rule | no runtime surface |
+
+**Dependency note:** `cv` owns lifecycle and offers a guarded callback/transaction; the CV-facing suggestion handler invokes `evidence` to call the gateway and write proposals. `evidence` receives the admitted text and typed provenance and never loads CV storage. CV deletion may ask `evidence` to remove unconfirmed CV-derived items. `tracker` uses `cv` and `job` public views. `matching` consumes `profile`, `job`, `evidence` and `llm`. `workspace` coordinates via facades and owns no feature's persistence.
+
+### Blast radius and invariants
+
+| Boundary | What can go wrong | Invariant / planned control |
+|---|---|---|
+| Current user, queries and migrations | Another Candidate's content or links leak; a partial write leaves status/history | Owner-scoped queries and `UNIQUE(user_id, id)` plus composite FKs for relational references. Validate non-FK references (e.g. fit citations) inside the guarded transaction. Foreign and missing references produce the same code/shape. No browser-supplied owner ID. Append migrations and exercise them against real PostgreSQL. |
+| Approval, action replay and restart | New stale action overwrites history, or replay redoes it | Application status revision increments only on changes. Store successful action ID and canonical fingerprint with the event in the same transaction, for the lifetime of the Application. Retry lookup precedes stale and confirmation checks; a mismatched replay is a conflict. |
+| CV bytes and purge | Pending content is served or recreated; crash leaks files | Commit pending before deleting content. Deny new content/admission immediately, clear default eligibility, resume idempotent cleanup at startup, and recheck lifecycle/epoch in the same transaction as publication. Coordinate local reads/download or export stream admission with deletion; already-admitted streams may be interrupted, but bytes already delivered cannot be recalled. Bound any read/export lease so deletion cannot wait indefinitely; never hold it across a provider response. |
+| Match publication | Late answer overwrites a current result or appears fresh after edits | A monotonic `FitInputRevision` pair `(jobRequirementsRevision, confirmedEvidenceRevision)` and per-Job refresh sequence. Capture inputs and revisions atomically, release the lock before the provider round-trip, then publish only if revisions and latest admitted refresh sequence match. No provider work from invalidation or reads. |
+| Provider boundary | Silent external transfer, hidden retries or sensitive logging | Explicit disclosed action and bound confirmation; adapter receives only task data. Gateway owns the retry budget; no HTTP/SDK layered retry. Call metadata only; no tool execution or automatic URL fetching. |
+| Shared API and catalog | API/frontend drift or hard-coded copy | Publish the same schema used for client generation; verify problem/enum/state payloads with real controllers. Enforce catalog use by static checks plus component tests of actual errors and text. |
+
+## Public API handoff
+
+All paths below are under `/api/v1`. JSON unless noted; UUIDs are opaque. Server-derived facts, origins, states and revisions are read-only. Normal validation returns `400` with field/code details; unavailable resources/references use `404 NOT_FOUND`; stale state, conflicting reuse and lost eligibility to act use coded `409` responses; files may return `413`/`415`; provider disabled/unavailable uses a typed `503` where the operation does not return a domain-level outcome. Errors use `application/problem+json` (`type`, `status`, `code`, optional structured fields); any required problem title is protocol metadata, never localized UI copy. Exact DTO property optionality, enum spellings and response examples are finalized in the owning type-2 task before implementation.
+
+| Owner | Operations | Request/result contract |
+|---|---|---|
+| T1/T8 | `GET /openapi.yaml`, `GET /workspace` | OpenAPI artifact; workspace returns local storage indicator, `model: {available, provider, model?}` and disclosure version. No secret fields. |
+| T4-B; extended by T7-B, T8 and T12-B | `POST /confirmations` | Local interactive confirmation for `{purpose, resourceId?, actionId, expectedRevision?, intent}` → short-lived opaque `confirmationToken`. Verify it against the current Candidate and exact action/resource/expected revision, including approved fields or disclosure data categories. Use a same-origin, CSRF-protected browser interaction session for issuance; do not issue tokens inside action services or expose a general approval-minting credential to future agents. This is an explicit local approval boundary, not authentication or proof of a human against an untrusted local process. Future agent access needs an authenticated approval issuer outside agent authority. |
+| T3-B | `GET /jobs`, `POST /jobs`, `GET /jobs/{id}`, `PATCH /jobs/{id}`, `POST /jobs/duplicate-check` | Create from `{rawText?, sourceUrl?, fields?}`; preserve raw text. Return possible duplicates as owner-scoped warnings; no automatic merge or fetch. Patch structured fields/conditions only. |
+| T4-B; extended by T11-B | `DELETE /jobs/{id}` | Confirmed removal refuses if there are Applications and removes dependent match data otherwise (T11-B adds its cleanup). |
+| T4-B; extended by T7-B | `GET /applications`, `POST /applications`, `GET /applications/{id}`, `PATCH /applications/{id}` | List with `status` filter and deadline sort; `create({jobId, deadline?, notes?, submittedCvVersionId?})` → initially `saved`. Patch attempt-specific attributes and allow explicit pin correction when recording what was actually submitted. Status and its revision cannot be patched here. `JobSummary` remains live. CV reference support lands in T7-B. |
+| T4-B | `POST /applications/{id}/status-actions`, `GET /applications/{id}/events` | `{actionId, expectedStatusRevision, toStatus, note?, confirmationToken?}` → `{actionId, eventId, replayed, currentStatus, statusRevision}`. Bind `applied` approval to the intent. `STATUS_STALE` carries current status/revision with no write; distinct reuse of an action ID is `ACTION_ID_CONFLICT`. Same-status no-op appends no event; creation is not a transition from an invented prior status. |
+| T5-B | `GET /profile`, `PATCH /profile`, `POST /profile/work-rights-statement` | Model-free facts/preferences. Omitted patch fields are unchanged; explicit null/“Not sure” clears a fact. Structured dates carry precision and completed/expected separately. `{statementId}` applies only the published whole-message fact mapping. |
+| T6-B; extended by T11-B | `GET /jobs/{id}/match`, `POST /jobs/{id}/match/evidence-fit` | `MatchView`: `eligibility[]`, `preferences[]`, `fit` (`not_run`, `current`, `stale`, `unable_to_assess`), version/basis data and per-requirement mappings. GET computes deterministic results locally. POST `{actionId, confirmationToken}` only; obsolete response returns `FIT_INPUTS_CHANGED` (or superseded if a newer request won), never the obsolete mappings as current. Job list adds derived summaries, not a fit score. |
+| T7-B | `GET /cv-versions`, `POST /cv-versions`, `GET /cv-versions/{id}`, `PATCH /cv-versions/{id}`, `GET /cv-versions/{id}/content`, `PUT /cv-versions/default`, `DELETE /cv-versions/{id}` | Multipart `{file, label?, parentVersionId?}` → `CvVersion` including extraction and lifecycle codes. PATCH label/archive state, PUT `{cvVersionId: id|null}`, GET binary only when available. Confirmed DELETE takes the action ID and token in headers (also used for Job removal), not a DELETE body, and returns `202` pending. Default suggests an active version; it never pins a CV automatically. Archived content is retained, and an archived version can be explicitly recorded as the CV actually submitted; pending/deleted versions cannot be newly pinned. Poll resource/list for lifecycle completion. |
+| T9-B | `GET /evidence`, `GET /evidence/{id}`, `POST /evidence`, `PATCH /evidence/{id}`, `POST /evidence/{id}/review`, `POST /cv-versions/{id}/evidence-suggestions` | Manual create is explicit evidence approval; suggestions begin `suggested`. `review({decision, edits?})` supports confirm/edit-and-confirm, reject, and explicit withdrawal from Confirmed Evidence. Provider action requires `{actionId, confirmationToken}` and only publishes if CV and owner state are still valid. |
+| T10-B | `POST /jobs/{id}/extraction` | `{actionId, confirmationToken}` → updated job view with review state, field origins, quotes and verifiable spans. Never accepts model input directly from the client or overwrites Candidate edits. Failure leaves the saved Job available (`needs_review`). |
+| T12-B | `GET /workspace/export`, `POST /workspace/delete-all`, `GET /workspace/delete-all` | Local ZIP attachment; delete-all takes `{actionId, confirmationToken}` → `202` pending, status recoverable after restart. Pending gate refuses new writes and content reads. When complete, `/workspace` again exposes the empty local workspace; no user data or export staging survives in active app storage. |
+
+### Shared execution contracts
+
+- **Ownership and concurrency.** Use short owner-guarded DB transactions for mutable snapshots, revisions and publication, with a per-Candidate coordination row in this single-process deployment. Gate CV reads and file streaming against deletion/purge separately and bound their lifetime. Retry, file cleanup and network calls do not keep a database transaction open. Record a workspace generation/epoch so responses from before delete-all cannot recreate data or log rows in a reset workspace. Database constraints backstop service checks; respond without disclosing ownership. Test failure, rollback and interleavings against PostgreSQL, not repository mocks alone.
+- **Immutable sources and correction.** `rawText` is immutable after save; text-derived copies serve duplicate detection and outbound sanitization only. Store origin/review state per Job field. Extraction merges under the current Job guard without overwriting manual/user-edited fields, including edits during the call. Evidence Item confirmation is independent of CV content; pending and deleted CV references never expose hidden bytes or extracted text.
+- **Provider action.** Admission binds Candidate, purpose, target, action ID and disclosure to a local explicit request. `extractJob` takes sanitized Job text only; `suggestEvidence` takes extracted CV text only; `mapRequirements` takes requirement IDs/text and confirmed Evidence Item IDs and needed attributes only. No Profile, unrelated records, URLs to fetch, or files. Default is initial attempt plus at most two retries within the action budget; recheck lifecycle before new dispatch/retry. Reserve the action ID per Candidate and purpose before outbound work; replay of that action returns its recorded disposition or an in-progress code without a second outbound action. On restart, abandon interrupted reservations without resending; a deliberate retry after a terminal or interrupted result uses a fresh action ID and confirmation. Persist call metadata per attempt (including discarded replies unless the workspace epoch was purged). Treat refusal/truncation/schema failures as non-usable results. No raw provider request/response logging. Any provider-side fallback must stay within the disclosed provider, configured budget and logged outcome; no alternate provider without new disclosure.
+- **Freshness.** Compare the actual provider-facing Job Requirements and Confirmed Evidence snapshots: change any sent attribute or membership and its relevant revision advances; unrelated note/preferences edits do not stale Evidence Fit. Preserve enough published metadata to label a previous result stale without presenting it as current support. Eligibility and Preference Match are live projections; GET evaluates with injected `Clock` (Hong Kong date) and must not return a prior-day fallback as current. Profile or Job updates invalidate/refetch affected UI views; crossing HK midnight also refreshes a visible fallback assessment without a provider action.
+- **Lifecycle.** CV cleanup first ensures no new read, selection, export or provider admission, then removes original and extracted text and drops unconfirmed CV-derived items. Missing file is an idempotent success; an I/O error leaves pending. Keep pinned references and independently confirmed items, and detach parent links from the deleted marker. Before a reply inserts suggestions, test CV availability and publish in the same guarded transaction; an already-admitted call may finish, but its late reply cannot write. Apply the same barrier to account-wide data deletion, which also removes markers and partial uploads according to the storage ownership layout.
+
+## Delivery and subtasks
+
+Approval of this plan comes first. For `Plan mode: high`, use **planning-subtasks** in Plan mode and get the type-2 plan approved. For `medium`, investigate only the named uncertainty and write a type-2 plan if it still needs resolution. `skip` means this handoff is ready. For `TDD suitable: yes` and the testable part of `partial`, use strict RED/GREEN per behavior; a failing scoped test precedes production for that behavior. The commands below are planned entrypoints: run Maven from `backend` and npm from `frontend`; `./mvnw` has a `mvnw.cmd` equivalent.
+
+**Focus and order.** Backend tasks own service rules, persistence, API schemas and HTTP contract tests. Frontend tasks own generated clients, browser interaction, accessible catalog copy and component tests; they consume API results rather than reimplementing business rules. Use agreed success/failure fixtures to start compatible UI work in parallel where useful; `Blocked by` lists contracts that must land before the dependent task can be marked done, not a requirement to finish the entire backend lane first. Check each slice's **Exit** using the browser against the real application backend (fake only the external model provider where specified). A passing backend or frontend task alone does not close the slice.
+
+**IDs.** Unsplit T1, T2 and T8 retain their IDs. `Tn-B` and `Tn-F` replace a formerly mixed `Tn` with independently testable API and browser outcomes; `T13-B` and `T13-F` split release verification by operator and browser evidence. Only the replacement IDs are active.
+
+### Slice 1 — Save a Job and track an Application without a model
+
+**Exit:** From a clean Compose workspace with no key, the browser saves a pasted Job, offers but does not enforce a duplicate, creates two attempts, records a direct move to Applied with approval, and shows truthful history. Another tab sees the corrected Job and cannot apply a new status action from its stale view. No provider calls are made.
+
+#### Backend
+
+##### T1 — Local workspace and ownership foundation
+
+- [ ] **Do:** Bootstrap the backend, PostgreSQL/Flyway, loopback Compose and shared HTTP/ownership seams; publish the first OpenAPI artifact and workspace status.
+- **Consumes:** Spec §§5–6 and shared execution contracts above.
+- **Produces:** `CurrentUser.userId()`, stable local user seed, `OwnerWorkGate`, coded Problem Details and `/workspace`/`/openapi.yaml`. Maven and Testcontainers harness; same-origin static asset packaging and route fallback contract for T2, with backend-only startup before assets exist.
+- **Acceptance:** Fresh boot and restart reuse one default user; changing only the test identity seam resolves a second identity. Owned queries do not use a default-user constant. Workspace boots without provider credentials. Contract errors have machine codes and no domain display copy. PostgreSQL and CV storage are not exposed to the host network; credentials are excluded from git and logs.
+- **Blocked by:** —
+- **Plan mode:** high
+- **TDD suitable:** partial — test identity resolution, bootstrap invariant and HTTP behavior; verify static tooling/Compose wiring separately.
+- **Verification:** `./mvnw verify` with real PostgreSQL; from repo root, `docker compose config --quiet` and backend-only boot smoke.
+
+##### T3-B — Job intake, storage and correction API
+
+- [ ] **Do:** Implement model-free paste, manual entry, duplicate checks and structured correction in the Job module.
+- **Consumes:** T1 ownership, error and OpenAPI conventions.
+- **Produces:** `JobService.find/list/requirementsSnapshot`, `JobSummary`, stable requirement IDs, raw/sanitized views and field origins; Job list/create/read/patch/duplicate-check contracts. Confirmed removal is exposed in T4-B once approvals and Application references exist.
+- **Acceptance:** Original EN/ZH text and line breaks round-trip unchanged. Source links are not fetched. An owner-scoped normalized duplicate warns without blocking creation or exposing another Candidate's Job. Recognized apparent model instructions and control/zero-width characters are excluded from the outbound copy, not raw text. Partial manual fields remain editable and no save, paste or edit calls a provider.
+- **Blocked by:** T1
+- **Plan mode:** medium — define text normalization and original spans for sanitization warnings.
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify`; PostgreSQL and HTTP contract tests for UTF-8 round-trip, two Candidates, duplicate warning and manual correction.
+
+##### T4-B — Application tracker, approvals and replay-safe history API
+
+- [ ] **Do:** Persist independent Application attempts and implement backend-verified status actions and guarded Job removal.
+- **Consumes:** T3-B `JobSummary` and Job references; T1 transaction and ownership seams.
+- **Produces:** Application endpoints, `StatusActionResult`, append-only events, `ActionConfirmation` issue/verify contract and confirmed `DELETE /jobs/{id}` with `JOB_HAS_APPLICATIONS` protection.
+- **Acceptance:** Jobs can exist without Applications and support several attempts; views use current Job fields. Filtering and deadline sort work; missing submitted CV is representable. Direct moves and corrections record actual from/to, time and note. Invalid Applied confirmation does not write. Lost response → later transition → retry reports the current status without a new event or confirmation. New stale actions (including after a change away and back), changed replay payloads, foreign references and forced history failures make no partial writes. Concurrent duplicates produce one event. Confirmed Job removal blocks when an Application exists, makes no provider call, and treats missing/foreign Jobs identically.
+- **Blocked by:** T3-B
+- **Plan mode:** high
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` with PostgreSQL rollback, concurrency, approval and API contract tests.
+
+#### Frontend
+
+##### T2 — Browser shell, generated client and translation checks
+
+- [ ] **Do:** Build the same-origin React shell with navigation, local/model status, reusable states, locale/message formatting and automated catalog checks.
+- **Consumes:** T1 static-asset, workspace and error contracts and published OpenAPI artifact; UI brief §§1.1–1.5.
+- **Produces:** React build assets, typed same-origin `api`, translation helpers, feature mount points and npm scripts `generate:api`, `check:catalogs`, `check`, `test` and `test:e2e`.
+- **Acceptance:** Client generation is reproducible and drift checked. Catalog checks catch missing keys, invalid ICU and uncataloged visible or accessible strings, with positive and negative fixtures. English fallback stays client-side and leaves original text alone; long messages, pseudo-locale and CJK content remain readable. Model status is accurate and the bottom-right stays empty. First-run disclosure says where data is stored, what optional model actions send and why local deletion cannot govern provider retention; dismissal does not gate Job entry.
+- **Blocked by:** T1
+- **Plan mode:** medium — settle JSX/accessible-attribute, message ID and placeholder enforcement.
+- **TDD suitable:** partial — test localization, catalog guards and state rendering; verify visual quality and static scaffolding separately.
+- **Verification:** `npm run check`, `npm test`; boot with the frontend built, check same-origin navigation, keyboard use and narrow screens.
+
+##### T3-F — Jobs home and Job editor
+
+- [ ] **Do:** Deliver the Jobs home and Job detail for paste, manual entry, duplicate warning, correction and confirmed removal.
+- **Consumes:** T2 shell, catalog and generated client; T3-B Job DTOs and duplicate-check contract; T4-B confirmation, removal and conflict codes.
+- **Produces:** Job list/detail routes and field editor, with Job detail mount points for match and extraction views.
+- **Acceptance:** A Candidate can paste unchanged text or save incomplete manual fields, open an offered duplicate or continue creating a new Job, and correct fields beside the original. Source links are not fetched or previewed automatically. Removal explains the consequence before confirmation; cancellation does not delete and linked Applications yield a cataloged explanation. No model action is triggered in these flows.
+- **Blocked by:** T2, T3-B, T4-B
+- **Plan mode:** medium — settle the duplicate warning and continue/create interaction without losing the draft.
+- **TDD suitable:** partial — test form and action behavior; verify layout and original-text readability manually.
+- **Verification:** `npm test` for create/edit/remove states; browser smoke with UTF-8 paste and manual add against the Job API.
+
+##### T4-F — Application list, detail and history
+
+- [ ] **Do:** Deliver attempt creation and status/history interactions without assuming a fixed progression.
+- **Consumes:** T2 shell/client/catalog; T4-B Application, event and approval contracts.
+- **Produces:** Application list/detail routes, status-action UI and a submitted-CV mount point for T7-F.
+- **Acceptance:** Create distinct attempts for the same Job, see current corrected fields, filter and sort, and highlight overdue/upcoming deadlines without notifications. Show actual previous/new status, time and note; direct moves and correction events are visible. Applied requires explicit confirmation. A stale action refreshes the current view and requires deliberate resubmission; an acknowledged retry is not a second event. Show unknown submitted CV until one is pinned in Slice 3.
+- **Blocked by:** T2, T4-B
+- **Plan mode:** medium — settle client handling of stale-view resubmission versus retry of the same action ID.
+- **TDD suitable:** partial — test create, status/retry and history behavior; verify UI presentation separately.
+- **Verification:** `npm test`; verify create, stale action and replay behavior in the browser against tracker API fixtures.
+
+### Slice 2 — Explain Eligibility and Preference Match locally
+
+**Exit:** In the no-model browser, use a representative HK graduate Job and edit Candidate facts. See advisory pass/conflict/unknown with a visible basis and a named graduation reference date, separate preferences, and an unchanged ability to track the Application. Verify an assessment-date fallback across HK midnight in integration tests.
+
+#### Backend
+
+##### T5-B — Candidate Profile and self-reporting API
+
+- [ ] **Do:** Persist independently optional Candidate facts and preferences, including explicit situation shortcuts.
+- **Consumes:** T1 ownership and coded errors; [ADR-0003](../../adr/0003-separate-advisory-eligibility-from-preferences.md).
+- **Produces:** `ProfileService.get/patch/applyWorkRightsStatement`, typed Profile snapshot and statement-ID-to-facts truth table for three HK work-rights facts, date precision/status, experience months, language levels and preferences.
+- **Acceptance:** Omission preserves the field, explicit null clears it, and zero months is known. Residency or visa notes alone never set Work Permission or Sponsorship to Start. Each statement records only facts it states; test explicit clears separately. Expected dates never become completed through elapsed time. No CV inference, Career Stage, Profile completion requirement or provider call.
+- **Blocked by:** T1
+- **Plan mode:** medium — pin the statement truth table and omission/explicit-clear semantics.
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` with statement truth-table, ownership and API tests.
+
+##### T6-B — Deterministic Eligibility and Preference Match API
+
+- [ ] **Do:** Evaluate and expose versioned rule results, separate Preference Match and Job-list summaries.
+- **Consumes:** T3-B original Job and typed conditions, T5-B Profile snapshot, initial rules above.
+- **Produces:** `MatchService.get(jobId)`, `ConditionRecognizer`, coded reasons, comparison values, source and reference date/basis, plus deterministic Job-list summaries. T10-B feeds verified extracted conditions into the same recognizer; T11-B adds fit to `MatchView`.
+- **Acceptance:** Cover the positive cases and near misses in the rule table: restricted permission, future sponsorship, missing/incomparable language, newer master's vs older bachelor's with or without required level, allowed or forbidden expected dates, unknown event date, HK midnight, month-only straddling, inclusive cap and incomparable scope. Job or Profile edits and date rollover update local results without provider I/O. Preference comparisons and all advisory results leave tracker actions available.
+- **Blocked by:** T3-B, T5-B
+- **Plan mode:** high
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` with an injected HK clock, rule fixtures and HTTP contract tests.
+
+#### Frontend
+
+##### T5-F — Candidate Profile forms and situation statements
+
+- [ ] **Do:** Render optional HK work facts, education, experience, languages and preferences as separate editable sections.
+- **Consumes:** T5-B Profile and statement contracts; T2 catalog and shell.
+- **Produces:** Profile route, cataloged whole-message situation statements and reusable fact inputs for in-place answers on a Job.
+- **Acceptance:** Not sure clears a fact, blank differs from zero, and residency cannot silently fill the other work facts. Each shortcut's wording matches the server truth table; an unstated fact is prompted for rather than inferred. Visa, expiry and restriction notes are visibly outside Eligibility; expected and completed are distinct. The workspace remains usable with an incomplete Profile.
+- **Blocked by:** T2, T5-B
+- **Plan mode:** medium — settle reusable handling of an unanswered fact versus an explicitly cleared one.
+- **TDD suitable:** partial — test form and statement interactions; review wording/layout manually.
+- **Verification:** `npm test`; exercise each situation statement and separate answer in the Profile screen.
+
+##### T6-F — Advisory assessment views and in-place answers
+
+- [ ] **Do:** Render Job-list summaries and separate Eligibility and Preference Match sections in Job detail, with supported answers editable in place.
+- **Consumes:** T6-B `MatchView` and reason/summary codes, T5-F reusable fact inputs and Profile mutation, T3-F Job views.
+- **Produces:** Local assessment panels and view invalidation/refetch on Job/Profile edits and HK date rollover; Evidence Fit mount point for T11-F.
+- **Acceptance:** Display advisory pass/conflict/unknown, basis, quote and reference date when supplied, and preference match/mismatch/unknown separately. Resolving an Unknown via the Profile API refreshes the view without provider I/O. A visible assessment refreshes at HK rollover and never gates an Application or recomputes Eligibility in React.
+- **Blocked by:** T3-F, T5-F, T6-B
+- **Plan mode:** medium — settle client refresh at HK midnight alongside ordinary cache invalidation.
+- **TDD suitable:** partial — test coded states, inline updates and refresh; review advisory presentation manually.
+- **Verification:** `npm test`; demonstrate the no-model browser exit for Slice 2.
+
+### Slice 3 — Manage CV Versions and approve Evidence Items
+
+**Exit:** With the test provider, upload a supported CV (no call), explicitly request suggestions, edit and confirm one, and pin the actual submitted CV to an attempt. Delete that CV with confirmation, interrupt cleanup and restart: bytes stay inaccessible, a history marker survives, and Confirmed Evidence remains. With no provider, manual evidence entry and local CV/archive operations still work.
+
+#### Backend
+
+##### T7-B — CV lifecycle, storage and submitted-version reference
+
+- [ ] **Do:** Store and parse uploads locally, expose lifecycle actions and enforce submitted-version references in the tracker.
+- **Consumes:** T1 owner gate and storage deployment; T4-B Application and approval contracts.
+- **Produces:** `CvFileStore`, `CvTextExtractor`, CV version APIs, Application submitted-version field, `withSuggestionAdmission`, `publishIfAvailable` and cleanup hook for T9-B.
+- **Acceptance:** PDF/DOC/DOCX preserve byte content; reject unsupported/oversize files, bound parser resources/temp files and retain low/no-text uploads with a coded extraction state. File content is immutable; label/default/archive actions remain separate, and a default change does not alter a pin. CV parent and Application pin references enforce ownership. Confirmed deletion persists pending immediately, blocks new reads/selection, resumes after interruption and marks deleted only when bytes and extracted text are gone. Upload and metadata edits make no provider call.
+- **Blocked by:** T4-B
+- **Plan mode:** high
+- **TDD suitable:** partial — test parsing, ownership and restart behavior; verify Compose volume wiring separately.
+- **Verification:** `./mvnw verify` with filesystem faults and two Candidates; Compose restart with a pending CV and pinned Application.
+
+##### T8 — Task-shaped, explicitly authorized provider gateway
+
+- [ ] **Do:** Deliver the shared model gateway, metadata-only call tracing, bounded retries and the Claude adapter behind a fake provider seam.
+- **Consumes:** T1 workspace codes and owner epoch, T4-B confirmation issuer/verifier; provider decision above.
+- **Produces:** `LlmGateway.extractJob`, `suggestEvidence`, `mapRequirements`; typed input/output/error and `availability()`; per-attempt log DTO and versioned prompts/schemas. Task callers still own domain validation/publication.
+- **Acceptance:** No key disables model actions without a connection attempt; enabled adapter uses only configured credentials/model. Reject missing/mismatched confirmation or disallowed retry, and never log content, secrets or provider error bodies. Verify first attempt, bounded invalid/retryable failures, timeout, refusal/truncation, schema handling and metadata for every attempt using fake/recorded responses and a local SDK transport fixture. Use only the task-specific minimized payload. Prompts ask for English notes, treat inputs as untrusted data, and never request executable actions.
+- **Blocked by:** T4-B
+- **Plan mode:** high
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` with no live requests and the production SDK exercised against a local fixture; verify no outbound provider call in no-key mode.
+
+##### T9-B — Evidence review API and deletion-safe suggestions
+
+- [ ] **Do:** Persist manual Evidence Items and review transitions; publish CV suggestions only inside the CV lifecycle guard.
+- **Consumes:** T7-B eligible text snapshot, publication guard and cleanup hook; T8 `suggestEvidence`.
+- **Produces:** Evidence CRUD/review operations from the API table, CV suggestion endpoint, `EvidenceService.confirmedSnapshot()` → `{revision, items}` and CV-derived Evidence cleanup.
+- **Acceptance:** Only an authorized action sends admitted extracted text, not a file or unrelated data. Low/no text does not dispatch. Suggested Items never enter fit; confirm/edit-and-confirm/reject/withdraw are explicit and owner scoped. Confirmed Evidence survives deletion; unconfirmed CV-derived Items are not exposed while pending. Late replies cannot create suggestions or start a new attempt after the gate closes. Confirmed revision increments only when a fit input changes; provider failure cannot create Confirmed Evidence.
+- **Blocked by:** T7-B, T8
+- **Plan mode:** high
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` with API, blocked fake replies and CV deletion/cleanup interleavings.
+
+#### Frontend
+
+##### T7-F — CV Versions and submitted-CV picker
+
+- [ ] **Do:** Build the CV Versions screen and allow the Candidate to record the CV actually submitted on an Application.
+- **Consumes:** T7-B CV and submitted-version DTOs, T4-B approval contract through the generated client, T4-F submitted-CV mount point.
+- **Produces:** CV upload/list/detail actions, submitted-CV picker and a CV detail mount point for T9-F suggestions.
+- **Acceptance:** Upload, label, default and archive are distinct from permanent deletion; a default is only a suggestion. Show low/no-text guidance toward manual Evidence; pending and deleted markers differ, and unavailable content cannot be opened or newly pinned. Permanent deletion explains content loss before asking for confirmation. A pinned deleted CV still appears in history; changing the default does not change the pin.
+- **Blocked by:** T4-F, T7-B
+- **Plan mode:** medium — settle polling/refresh when CV deletion changes pending to deleted while the tracker is open.
+- **TDD suitable:** partial — test picker, upload and lifecycle states; check visual styling and destructive-action copy manually.
+- **Verification:** `npm test`; browser check for upload, CV pin, default change and pending/deleted display against the CV API.
+
+##### T9-F — Evidence Library and explicit suggestion flow
+
+- [ ] **Do:** Deliver manual entry and review/withdrawal in the Evidence Library, and disclosed suggestion actions from a CV.
+- **Consumes:** T7-F CV mount point, T9-B review/suggestion and lifecycle outcomes, T2 workspace availability and catalog.
+- **Produces:** Evidence list/detail routes and review UI, including route to confirmed Items from T11-F; CV suggestion disclosure/action.
+- **Acceptance:** Manual entry works with no model. Suggestion requires explicit consent showing destination and payload categories; upload alone does not call the endpoint. Show Suggested vs Confirmed and provenance; the Candidate can confirm, edit and confirm, reject or withdraw. A deletion-discarded reply shows no new Item; Confirmed Evidence remains accessible independently of the CV.
+- **Blocked by:** T7-F, T9-B
+- **Plan mode:** medium — settle keeping review position as suggestions are confirmed or rejected.
+- **TDD suitable:** partial — test review, disclosure and result states; check ergonomics and wording manually.
+- **Verification:** `npm test`; demonstrate the fake-provider and no-model browser exits for Slice 3.
+
+### Slice 4 — Review extracted Job fields and see Evidence Fit
+
+**Exit:** In the fake-provider workspace, explicitly extract a mixed-language Job, follow a verified quote, correct a field, and request a requirement-by-requirement fit mapping. Invalid evidence becomes Unable to assess. An input edit stales a previous result; a late reply never replaces a newer one or causes another call.
+
+#### Backend
+
+##### T10-B — Explicit extraction, quote verification and safe merge API
+
+- [ ] **Do:** Extract structured fields on request and verify original-source quotes before merging a result into the saved Job.
+- **Consumes:** T3-B Job text and field origins, T6-B recognizer, T8 `extractJob` and representative fixtures above.
+- **Produces:** Extraction endpoint, `SourceQuoteVerifier` and review DTO with `origin`, verification state and original-text span when verified.
+- **Acceptance:** Only the extraction action sends sanitized Job text. Distinguish Poster from Hiring Company when supported, unknown otherwise. Non-verbatim or unsupported/contradictory quotes cannot establish extracted Eligibility. Return valid original spans for mixed scripts, punctuation and repeated quotations. Never overwrite manual or user-corrected fields, including in-flight edits. Exhausted retries leave the Job available for manual review; Applications still use corrected Job fields.
+- **Blocked by:** T3-B, T6-B, T8
+- **Plan mode:** high
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` against representative EN/Traditional Chinese/mixed fixtures, fake responses and in-flight edits; no live run until authorized.
+
+##### T11-B — Evidence Fit API and revision-safe publication
+
+- [ ] **Do:** Map Job Requirements to Confirmed Evidence on request; validate citations and publish only current results.
+- **Consumes:** T3-B Job Requirements snapshot, T6-B `MatchView`, T9-B Confirmed Evidence revision, T8 `mapRequirements` and T4-B Job removal. Manual and extracted Requirements use the same contract.
+- **Produces:** Fit refresh endpoint and requirement-level states, stored fit and attempt metadata keyed by `FitInputRevision` and refresh sequence, and atomic fit cleanup on Job removal.
+- **Acceptance:** Assess Candidate evidence, not a CV. Direct/transferable require valid cited IDs; missing inputs/rows, provider failure or invalid/foreign/unconfirmed citations cannot fabricate `none`. A relevant edit stales results without a provider call. Evidence withdrawal/edit or a requirement change mid-flight discards obsolete output and retains only call metadata. Overlapping requests on the same revision cannot let an older result replace the newer admitted result. Local assessment remains available, and the API never exposes a score, band or percentage.
+- **Blocked by:** T3-B, T4-B, T6-B, T8, T9-B
+- **Plan mode:** high
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` with blocked fake replies, concurrent PostgreSQL writes and API result-state tests.
+
+#### Frontend
+
+##### T10-F — Job extraction disclosure and original-source review
+
+- [ ] **Do:** Add the explicit extraction action, review codes and verified highlights to the Job editor.
+- **Consumes:** T3-F Job views, T10-B extraction/review DTOs and T2 workspace availability/catalog.
+- **Produces:** Disclosed extract action, field origin and review states, and original-text highlighting based on server-verified spans.
+- **Acceptance:** Pasting/saving never starts extraction. The action shows destination and data categories before sending, is disabled when unavailable and shows progress/failure without blocking manual correction. Show Poster/Hiring Company and field origins correctly. Mixed scripts and punctuation highlight the intended span with unchanged original text; unverified quotes never get a highlight.
+- **Blocked by:** T3-F, T10-B
+- **Plan mode:** medium — settle highlighting of server offsets across mixed-script text and accessible navigation to the source span.
+- **TDD suitable:** partial — test actions and span mapping; manually verify source review and accessibility.
+- **Verification:** `npm test`; run mixed-language Job extraction and manual-correction smoke against the fake-provider backend.
+
+##### T11-F — Evidence Fit mappings, stale results and refresh
+
+- [ ] **Do:** Render requirement-level support and citations, with an explicitly disclosed refresh and clear stale/unavailable states.
+- **Consumes:** T11-B fit endpoint and states, T6-F assessment mount point, T9-F Evidence detail routes.
+- **Produces:** Job detail fit panel, citation navigation and explicit refresh using the generated client.
+- **Acceptance:** Keep fit separate from Eligibility and preferences. Distinguish `none` from `unable_to_assess`, not-run, in-progress and stale; a previous result is never presented as current support. An edit/refetch or superseded reply does not start another provider call. Refresh is an explicit action that says what goes to whom; valid citations open the Evidence Item. Never display a score, band or percentage.
+- **Blocked by:** T6-F, T9-F, T11-B
+- **Plan mode:** medium — settle overlapping UI refresh responses and stale-view reconciliation.
+- **TDD suitable:** partial — test states, explicit refresh and citation navigation; manually verify scanning and layout.
+- **Verification:** `npm test`; browser check fit states and citation navigation from manually entered Job Requirements using the fake-provider backend.
+
+### Slice 5 — Data controls and release verification
+
+**Exit:** A fresh local checkout starts with one Compose command after documented setup. A synthetic Candidate completes the full flow, exports valid JSON and the unchanged available CV files, and can delete all local Candidate data. Repeat the no-model flow without external requests and verify restart recovery without a live key.
+
+#### Backend
+
+##### T12-B — Portable export and recoverable delete-all API
+
+- [ ] **Do:** Implement owner-scoped ZIP export and explicitly approved, restart-safe deletion of all local Candidate data.
+- **Consumes:** T1 workspace epoch, T4-B approval, T7-B file access and cleanup, and backend domain snapshots and lifecycle contracts from the earlier slices.
+- **Produces:** ZIP v1, export/delete-all/status operations, owner-wide purge gate and startup recovery. Export uses stable resource IDs, JSON and available CV bytes; there is no restore endpoint.
+- **Acceptance:** Export only the current Candidate's records, metadata and minimal markers. No pending CV files/text, secrets, staging artifacts or provider bodies. A download started after deletion acceptance excludes pending content; test and bound already-admitted streams. Delete-all verifies intent, closes reads/writes and provider admission, resumes after interruption, and clears database records, app-managed files, logs, markers and temporary exports/uploads. Old replies cannot recreate rows or call logs. Another Candidate is untouched and the local workspace can be reused without redeployment.
+- **Blocked by:** T10-B, T11-B
+- **Plan mode:** high
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify` with archive-content, isolation, export/delete race and restart tests.
+
+##### T13-B — Backend release verification and operator runbook
+
+- [ ] **Do:** Verify reproducible Compose startup, backend release checks and operator instructions; do not add runtime behavior in this task.
+- **Consumes:** T1 Compose/backend harness, T2 built frontend artifact and T12-B final data-control endpoints plus earlier backend tests.
+- **Produces:** README runbook and documented verification evidence for startup, ownership, local storage, provider data handling and deletion recovery.
+- **Acceptance:** One documented Compose command starts a fresh checkout after configuration, without a model or host-published storage ports. Backend release evidence covers ownership, no implicit provider calls, retries/replay, purge and restart; inspect the export using a standard ZIP reader. The README explains local storage and deployment boundary, payloads/destination, no telemetry, export limits and provider retention. A live extraction-quality run is separate and authorized only.
+- **Blocked by:** T2, T12-B
+- **Plan mode:** skip
+- **TDD suitable:** no — release verification and docs only; route defects to their owning task's test-first policy.
+- **Verification:** Clean `docker compose up --build`, `./mvnw verify`, and a disposable database/volume restart and ZIP smoke check; use no real CVs, keys or postings.
+
+#### Frontend
+
+##### T12-F — Export and delete-all settings
+
+- [ ] **Do:** Add a minimal settings view for portable export and explicit local workspace deletion.
+- **Consumes:** T12-B download, approval and purge-status contracts; T2 shell/catalog/client.
+- **Produces:** Settings route, ZIP download, delete-all confirmation and pending/reset states.
+- **Acceptance:** Export downloads a ZIP and makes no restore promise. Delete-all explains scope and limits before approval, including that local deletion cannot retract already-downloaded or provider-held data. Cancel does not purge. Pending survives reload, disables unavailable actions and reports progress. On completion the UI returns to the empty workspace without retaining stale Candidate content in client state.
+- **Blocked by:** T2, T12-B
+- **Plan mode:** medium — settle clearing cached browser data and recovering pending status after reload.
+- **TDD suitable:** partial — test confirmation/download/purge states; manually verify copy and keyboard interaction.
+- **Verification:** `npm test`; browser check live backend download, cancellation and resumed deletion on a disposable workspace.
+
+##### T13-F — Browser release acceptance
+
+- [ ] **Do:** Run and document integrated browser acceptance and check the UI brief against the running workspace; do not add runtime behavior in this task.
+- **Consumes:** T10-F extraction review, T11-F fit panel, T12-F settings, T2 first-run disclosure and test harness, T13-B release environment/runbook.
+- **Produces:** Repeatable browser scenarios and recorded results for all five slice exits and the browser-facing spec §13 criteria.
+- **Acceptance:** Run no-model manual tracking, fake-provider paste-to-tracked-Application, and full CV → Confirmed Evidence → assessment → Application flows against the running backend. Exercise stale views, duplicate replay, recovery and data controls. Check keyboard navigation, narrow-window readability, CJK and long messages. Verify the first-run disclosure and the per-action provider disclosures. No live provider calls in normal acceptance.
+- **Blocked by:** T10-F, T11-F, T12-F, T13-B
+- **Plan mode:** skip
+- **TDD suitable:** no — acceptance orchestration only; route defects to their owning task's test-first policy.
+- **Verification:** `npm run check`, `npm test`, `npm run test:e2e` and manual UI brief review; record the slice exit and spec §13 outcomes.
+
+## Plan changelog
+
+| Date | Change | Kind |
+|---|---|---|
+| 2026-11-23 | Created the type-1 plan; proposed stack pins, API, five delivery slices and T1–T13. | Initial |
+| 2026-11-23 | At the user's request, grouped every slice into Backend and Frontend; replaced the ten mixed tasks with focused `-B`/`-F` handoffs. Updated API ownership, dependencies and verification; kept product behavior and all five integrated exits. | Material — task dependencies and verification |
+
+Record equivalent implementation discoveries (including moved files) here and continue. For task splits/merges, partition acceptance, assign replacement IDs, and rewire downstream dependencies before work begins. If behavior, shared contracts, dependencies, verification policy or risk changes materially, update this plan and get agreement before continuing.

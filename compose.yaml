@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nextora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-nextora}
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nextora} -d ${POSTGRES_DB:-nextora}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-nextora}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-nextora}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      NEXTORA_LOCAL_USER_ID: ${NEXTORA_LOCAL_USER_ID:-00000000-0000-4000-8000-000000000001}
+    volumes:
+      - cv-data:/var/lib/nextora/cv
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pg-data:
+  cv-data:

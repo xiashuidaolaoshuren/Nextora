@@ -1,0 +1,955 @@
+openapi: 3.0.3
+info:
+  title: Nextora Workspace API
+  version: 0.0.1
+servers:
+  - url: /api/v1
+paths:
+  /workspace:
+    get:
+      operationId: getWorkspace
+      responses:
+        '200':
+          description: Workspace status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceStatus'
+        default:
+          $ref: '#/components/responses/Problem'
+  /openapi.yaml:
+    get:
+      operationId: getOpenApiDocument
+      responses:
+        '200':
+          description: OpenAPI document
+          content:
+            application/yaml:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs:
+    get:
+      operationId: listJobs
+      responses:
+        '200':
+          description: Job summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/JobSummary'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJobRequest'
+      responses:
+        '201':
+          description: Created job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateJobResult'
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs/duplicate-check:
+    post:
+      operationId: duplicateCheckJobs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicateCheckRequest'
+      responses:
+        '200':
+          description: Possible duplicates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DuplicateCheckResponse'
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs/{id}:
+    get:
+      operationId: getJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchJobRequest'
+      responses:
+        '200':
+          description: Updated job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: removeJob
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Action-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Confirmation-Token
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Job removed
+        '409':
+          description: Confirmation missing or the Job has applications
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications:
+    get:
+      operationId: listApplications
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ApplicationStatus'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - deadline_asc
+              - deadline_desc
+      responses:
+        '200':
+          description: Application attempts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApplicationRequest'
+      responses:
+        '201':
+          description: Created application attempt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications/{id}:
+    get:
+      operationId: getApplication
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Application attempt with the current Job summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchApplication
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchApplicationRequest'
+      responses:
+        '200':
+          description: Application attempt after the attribute change; status is unchanged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications/{id}/status-actions:
+    post:
+      operationId: applyApplicationStatusAction
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusActionRequest'
+      responses:
+        '200':
+          description: Applied, replayed or no-op acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusActionResult'
+        '409':
+          description: STATUS_STALE, ACTION_ID_CONFLICT or CONFIRMATION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /confirmations/session:
+    get:
+      operationId: startConfirmationSession
+      parameters:
+        - name: X-Nextora-Interaction
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - browser
+      responses:
+        '200':
+          description: CSRF token for the local browser session
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - csrfToken
+                properties:
+                  csrfToken:
+                    type: string
+        '403':
+          description: Not a same-origin browser interaction
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /confirmations:
+    post:
+      operationId: issueConfirmation
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmationRequest'
+      responses:
+        '200':
+          description: Short-lived confirmation token
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - confirmationToken
+                properties:
+                  confirmationToken:
+                    type: string
+        default:
+          $ref: '#/components/responses/Problem'
+  /applications/{id}/events:
+    get:
+      operationId: listApplicationEvents
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Append-only status transitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApplicationEvent'
+        default:
+          $ref: '#/components/responses/Problem'
+components:
+  responses:
+    Problem:
+      description: Problem Details with a machine-readable code
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    WorkspaceStatus:
+      type: object
+      required:
+        - storage
+        - model
+        - disclosureVersion
+      properties:
+        storage:
+          type: string
+        model:
+          $ref: '#/components/schemas/ModelStatus'
+        disclosureVersion:
+          type: integer
+    ModelStatus:
+      type: object
+      required:
+        - available
+      properties:
+        available:
+          type: boolean
+        provider:
+          type: string
+        model:
+          type: string
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        instance:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+        currentStatus:
+          type: string
+        statusRevision:
+          type: integer
+          format: int64
+    FieldError:
+      type: object
+      required:
+        - field
+        - code
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+    JobSummary:
+      type: object
+      required:
+        - id
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        hiringCompany:
+          type: string
+        posterName:
+          type: string
+        posterType:
+          type: string
+        district:
+          type: string
+        workMode:
+          type: string
+        salaryMinHkdMonthly:
+          type: integer
+        salaryMaxHkdMonthly:
+          type: integer
+        deadline:
+          type: string
+          format: date
+        employmentType:
+          type: string
+        experienceLevel:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Job:
+      allOf:
+        - $ref: '#/components/schemas/JobSummary'
+        - type: object
+          properties:
+            rawText:
+              type: string
+            sourceUrl:
+              type: string
+            sanitizedText:
+              type: string
+            fieldOrigins:
+              type: object
+              additionalProperties:
+                type: string
+            requirementsRevision:
+              type: integer
+              format: int64
+            sanitizations:
+              type: array
+              items:
+                $ref: '#/components/schemas/SanitizationNotice'
+            languageRequirements:
+              type: array
+              items:
+                $ref: '#/components/schemas/LanguageRequirement'
+            workRightsRestrictions:
+              type: array
+              items:
+                type: object
+            graduationConditions:
+              type: array
+              items:
+                type: object
+            experienceCaps:
+              type: array
+              items:
+                type: object
+            requirements:
+              type: array
+              items:
+                $ref: '#/components/schemas/JobRequirement'
+    SanitizationNotice:
+      type: object
+      required:
+        - start
+        - end
+        - reason
+      properties:
+        start:
+          type: integer
+        end:
+          type: integer
+        reason:
+          type: string
+    LanguageRequirement:
+      type: object
+      required:
+        - id
+        - language
+        - origin
+      properties:
+        id:
+          type: string
+          format: uuid
+        language:
+          type: string
+        level:
+          type: string
+        quotedSentence:
+          type: string
+        origin:
+          type: string
+    JobRequirement:
+      type: object
+      required:
+        - id
+        - text
+        - priority
+        - origin
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        priority:
+          type: string
+        origin:
+          type: string
+    CreateJobRequest:
+      type: object
+      properties:
+        rawText:
+          type: string
+        sourceUrl:
+          type: string
+        fields:
+          $ref: '#/components/schemas/JobFields'
+        languageRequirements:
+          type: array
+          items:
+            type: object
+        workRightsRestrictions:
+          type: array
+          items:
+            type: object
+        graduationConditions:
+          type: array
+          items:
+            type: object
+        experienceCaps:
+          type: array
+          items:
+            type: object
+        requirements:
+          type: array
+          items:
+            type: object
+            required:
+              - text
+              - priority
+            properties:
+              text:
+                type: string
+              priority:
+                type: string
+    JobFields:
+      type: object
+      properties:
+        title:
+          type: string
+        hiringCompany:
+          type: string
+        posterName:
+          type: string
+        posterType:
+          type: string
+        district:
+          type: string
+        workMode:
+          type: string
+        salaryMinHkdMonthly:
+          type: integer
+        salaryMaxHkdMonthly:
+          type: integer
+        deadline:
+          type: string
+          format: date
+        employmentType:
+          type: string
+        experienceLevel:
+          type: string
+    PatchJobRequest:
+      type: object
+      description: Omitted properties are unchanged; an explicit null clears a scalar.
+      properties:
+        fields:
+          $ref: '#/components/schemas/PatchJobFields'
+        languageRequirements:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/LanguageRequirementInput'
+        workRightsRestrictions:
+          type: array
+          nullable: true
+          items:
+            type: object
+        graduationConditions:
+          type: array
+          nullable: true
+          items:
+            type: object
+        experienceCaps:
+          type: array
+          nullable: true
+          items:
+            type: object
+        requirements:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required:
+              - text
+              - priority
+            properties:
+              id:
+                type: string
+                format: uuid
+              text:
+                type: string
+              priority:
+                type: string
+    LanguageRequirementInput:
+      type: object
+      required:
+        - language
+      properties:
+        language:
+          type: string
+        level:
+          type: string
+          nullable: true
+          enum:
+            - basic
+            - conversational
+            - proficient
+            - fluent
+        quotedSentence:
+          type: string
+          nullable: true
+    PatchJobFields:
+      type: object
+      properties:
+        title:
+          type: string
+          nullable: true
+        hiringCompany:
+          type: string
+          nullable: true
+        posterName:
+          type: string
+          nullable: true
+        posterType:
+          type: string
+          nullable: true
+        district:
+          type: string
+          nullable: true
+        workMode:
+          type: string
+          nullable: true
+        salaryMinHkdMonthly:
+          type: integer
+          nullable: true
+        salaryMaxHkdMonthly:
+          type: integer
+          nullable: true
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        employmentType:
+          type: string
+          nullable: true
+        experienceLevel:
+          type: string
+          nullable: true
+    CreateJobResult:
+      type: object
+      required:
+        - job
+        - possibleDuplicates
+      properties:
+        job:
+          $ref: '#/components/schemas/Job'
+        possibleDuplicates:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+    DuplicateCheckRequest:
+      type: object
+      required:
+        - rawText
+      properties:
+        rawText:
+          type: string
+    DuplicateCheckResponse:
+      type: object
+      required:
+        - duplicates
+      properties:
+        duplicates:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+    ApplicationStatus:
+      type: string
+      enum:
+        - saved
+        - preparing
+        - applied
+        - interviewing
+        - offer
+        - rejected
+        - withdrawn
+    PatchApplicationRequest:
+      type: object
+      description: Omitted fields are unchanged; null clears deadline or notes. Status and revision are not patchable here. submittedCvVersionId may only be null or omitted until CV pinning lands (T7-B); any other value is rejected with UNSUPPORTED_VALUE.
+      properties:
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        submittedCvVersionId:
+          type: string
+          format: uuid
+          nullable: true
+    CreateApplicationRequest:
+      type: object
+      required:
+        - jobId
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        submittedCvVersionId:
+          type: string
+          format: uuid
+          nullable: true
+    Application:
+      type: object
+      required:
+        - id
+        - jobId
+        - job
+        - status
+        - statusRevision
+        - deadline
+        - notes
+        - appliedAt
+        - submittedCvVersionId
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        job:
+          $ref: '#/components/schemas/JobSummary'
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+        statusRevision:
+          type: integer
+          format: int64
+        deadline:
+          type: string
+          format: date
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        appliedAt:
+          type: string
+          format: date-time
+          nullable: true
+        submittedCvVersionId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    StatusActionRequest:
+      type: object
+      required:
+        - actionId
+        - expectedStatusRevision
+        - toStatus
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        expectedStatusRevision:
+          type: integer
+          format: int64
+        toStatus:
+          type: string
+          enum:
+            - saved
+            - preparing
+            - applied
+            - interviewing
+            - offer
+            - rejected
+            - withdrawn
+        note:
+          type: string
+          nullable: true
+        confirmationToken:
+          type: string
+          nullable: true
+    StatusActionResult:
+      type: object
+      required:
+        - actionId
+        - eventId
+        - replayed
+        - currentStatus
+        - statusRevision
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+          nullable: true
+        replayed:
+          type: boolean
+        currentStatus:
+          $ref: '#/components/schemas/ApplicationStatus'
+        statusRevision:
+          type: integer
+          format: int64
+    ConfirmationRequest:
+      type: object
+      required:
+        - purpose
+        - resourceId
+        - actionId
+        - intent
+      properties:
+        purpose:
+          type: string
+          enum:
+            - application_applied
+            - job_remove
+        resourceId:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          format: uuid
+        expectedRevision:
+          type: integer
+          format: int64
+          nullable: true
+        intent:
+          type: object
+          properties:
+            toStatus:
+              type: string
+            note:
+              type: string
+              nullable: true
+    ApplicationEvent:
+      type: object
+      required:
+        - id
+        - applicationId
+        - actionId
+        - fromStatus
+        - toStatus
+        - occurredAt
+        - statusRevision
+      properties:
+        id:
+          type: string
+          format: uuid
+        applicationId:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          format: uuid
+        fromStatus:
+          $ref: '#/components/schemas/ApplicationStatus'
+        toStatus:
+          $ref: '#/components/schemas/ApplicationStatus'
+        occurredAt:
+          type: string
+          format: date-time
+        note:
+          type: string
+          nullable: true
+        statusRevision:
+          type: integer
+          format: int64
