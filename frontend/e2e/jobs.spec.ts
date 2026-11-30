@@ -63,7 +63,7 @@ test('a manually entered Job can be removed after confirmation', async ({ page }
 
   await page.getByRole('button', { name: 'New job' }).first().click()
   await page.getByRole('button', { name: 'Enter manually' }).click()
-  await page.getByRole('textbox', { name: 'Job title (required)' }).fill('Removable role')
+  await page.getByRole('textbox', { name: 'Job title' }).fill('Removable role')
   await page.getByRole('button', { name: 'Save job' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Removable role' })).toBeVisible()
 
@@ -74,6 +74,22 @@ test('a manually entered Job can be removed after confirmation', async ({ page }
   await expect(page.getByRole('button', { name: 'Removable role' })).toHaveCount(0)
 })
 
+test('a manual Job can be saved with only a company, and a blank form is refused locally', async ({ page }) => {
+  await skipDisclosure(page)
+  await page.goto('/jobs')
+  await dismissDisclosureIfShown(page)
+
+  await page.getByRole('button', { name: 'New job' }).first().click()
+  await page.getByRole('button', { name: 'Enter manually' }).click()
+  await page.getByRole('button', { name: 'Save job' }).click()
+  await expect(page.getByText('Enter at least one detail about the job')).toBeVisible()
+
+  await page.getByRole('textbox', { name: 'Hiring company' }).fill('Zeta Company Only')
+  await page.getByRole('button', { name: 'Save job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/)
+  await expect(page.getByText('Zeta Company Only').first()).toBeVisible()
+})
+
 test('a Job with an application cannot be removed and keeps its record', async ({ page }) => {
   await skipDisclosure(page)
   await page.goto('/jobs')
@@ -81,7 +97,7 @@ test('a Job with an application cannot be removed and keeps its record', async (
 
   await page.getByRole('button', { name: 'New job' }).first().click()
   await page.getByRole('button', { name: 'Enter manually' }).click()
-  await page.getByRole('textbox', { name: 'Job title (required)' }).fill('Linked role')
+  await page.getByRole('textbox', { name: 'Job title' }).fill('Linked role')
   await page.getByRole('button', { name: 'Save job' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Linked role' })).toBeVisible()
 

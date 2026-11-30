@@ -107,6 +107,8 @@ test('a change made from an out-of-date view is not applied and the current stat
   await expect(sheet.getByRole('alert')).toContainText('This changed to Offer elsewhere')
   await expect(sheet.getByRole('alert')).toContainText('No change was made.')
   expect(await eventCount(page, applicationId)).toBe(1)
+  // The history shows the change made elsewhere, so the current status is explained rather than unexplained.
+  await expect(sheet.getByRole('list', { name: 'History' })).toContainText('Saved to Offer')
 })
 
 test('a lost response is retried unchanged and reported as already done, with one event', async ({ page }) => {
