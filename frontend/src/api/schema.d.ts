@@ -180,6 +180,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["patchProfile"];
+        trace?: never;
+    };
+    "/profile/work-rights-statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyWorkRightsStatement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -425,6 +457,81 @@ export interface components {
             note?: string | null;
             /** Format: int64 */
             statusRevision: number;
+        };
+        /** @description Candidate Profile. A null fact means Not sure or unknown, never No. Lists are empty when unset. */
+        Profile: {
+            hongKongPermanentResident?: boolean | null;
+            /** @enum {string|null} */
+            workPermission?: "yes" | "yes_with_restrictions" | "no" | null;
+            sponsorshipToStart?: boolean | null;
+            visaStatus?: string | null;
+            /** Format: date */
+            permissionValidUntil?: string | null;
+            restrictionNotes?: string | null;
+            graduationDates?: components["schemas"]["GraduationDate"][];
+            fullTimeExperienceMonths?: number | null;
+            languages?: components["schemas"]["LanguageAbility"][];
+            preferredDistricts?: string[];
+            workModes?: ("onsite" | "hybrid" | "remote")[];
+            preferredEmploymentTypes?: ("full_time" | "part_time" | "contract" | "temporary" | "internship")[];
+            targetRoles?: string[];
+            /** @enum {string|null} */
+            desiredLevel?: "entry" | "junior" | "mid" | "senior" | "lead" | null;
+            salaryFloorHkdMonthly?: number | null;
+            /** Format: date-time */
+            updatedAt?: string | null;
+        };
+        GraduationDate: {
+            /** @enum {string} */
+            degreeLevel: "associate" | "bachelor" | "master" | "doctorate";
+            /** @enum {string} */
+            status: "completed" | "expected";
+            year: number;
+            month: number;
+            day?: number | null;
+        };
+        LanguageAbility: {
+            language: string;
+            /** @enum {string} */
+            level: "none" | "basic" | "conversational" | "proficient" | "fluent";
+        };
+        /** @description Omitted properties are unchanged; an explicit null clears a fact to unknown/Not sure. Lists are replaced wholesale, and an explicit null clears a list. */
+        PatchProfileRequest: {
+            hongKongPermanentResident?: boolean | null;
+            /** @enum {string|null} */
+            workPermission?: "yes" | "yes_with_restrictions" | "no" | null;
+            sponsorshipToStart?: boolean | null;
+            visaStatus?: string | null;
+            /** Format: date */
+            permissionValidUntil?: string | null;
+            restrictionNotes?: string | null;
+            graduationDates?: {
+                /** @enum {string} */
+                degreeLevel: "associate" | "bachelor" | "master" | "doctorate";
+                /** @enum {string} */
+                status: "completed" | "expected";
+                year: number;
+                month: number;
+                day?: number | null;
+            }[] | null;
+            fullTimeExperienceMonths?: number | null;
+            languages?: {
+                language: string;
+                /** @enum {string} */
+                level: "none" | "basic" | "conversational" | "proficient" | "fluent";
+            }[] | null;
+            preferredDistricts?: string[] | null;
+            workModes?: ("onsite" | "hybrid" | "remote")[] | null;
+            preferredEmploymentTypes?: ("full_time" | "part_time" | "contract" | "temporary" | "internship")[] | null;
+            targetRoles?: string[] | null;
+            salaryFloorHkdMonthly?: number | null;
+            /** @enum {string|null} */
+            desiredLevel?: "entry" | "junior" | "mid" | "senior" | "lead" | null;
+        };
+        /** @description Applies only the facts the chosen statement's wording states outright; other facts are untouched. */
+        ApplyWorkRightsStatementRequest: {
+            /** @enum {string} */
+            statementId: "hk_permanent_resident" | "non_resident_with_work_permission" | "non_resident_needs_sponsorship" | "other_or_not_sure";
         };
     };
     responses: {
@@ -857,6 +964,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationEvent"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Candidate Profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    patchProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated Candidate Profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyWorkRightsStatement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyWorkRightsStatementRequest"];
+            };
+        };
+        responses: {
+            /** @description Candidate Profile after applying the statement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
                 };
             };
             default: components["responses"]["Problem"];

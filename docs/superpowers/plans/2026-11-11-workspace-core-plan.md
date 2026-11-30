@@ -121,7 +121,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T1 — Local workspace and ownership foundation
 
-- [ ] **Do:** Bootstrap the backend, PostgreSQL/Flyway, loopback Compose and shared HTTP/ownership seams; publish the first OpenAPI artifact and workspace status.
+- [x] **Do:** Bootstrap the backend, PostgreSQL/Flyway, loopback Compose and shared HTTP/ownership seams; publish the first OpenAPI artifact and workspace status.
 - **Consumes:** Spec §§5–6 and shared execution contracts above.
 - **Produces:** `CurrentUser.userId()`, stable local user seed, `OwnerWorkGate`, coded Problem Details and `/workspace`/`/openapi.yaml`. Maven and Testcontainers harness; same-origin static asset packaging and route fallback contract for T2, with backend-only startup before assets exist.
 - **Acceptance:** Fresh boot and restart reuse one default user; changing only the test identity seam resolves a second identity. Owned queries do not use a default-user constant. Workspace boots without provider credentials. Contract errors have machine codes and no domain display copy. PostgreSQL and CV storage are not exposed to the host network; credentials are excluded from git and logs.
@@ -132,7 +132,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T3-B — Job intake, storage and correction API
 
-- [ ] **Do:** Implement model-free paste, manual entry, duplicate checks and structured correction in the Job module.
+- [x] **Do:** Implement model-free paste, manual entry, duplicate checks and structured correction in the Job module.
 - **Consumes:** T1 ownership, error and OpenAPI conventions.
 - **Produces:** `JobService.find/list/requirementsSnapshot`, `JobSummary`, stable requirement IDs, raw/sanitized views and field origins; Job list/create/read/patch/duplicate-check contracts. Confirmed removal is exposed in T4-B once approvals and Application references exist.
 - **Acceptance:** Original EN/ZH text and line breaks round-trip unchanged. Source links are not fetched. An owner-scoped normalized duplicate warns without blocking creation or exposing another Candidate's Job. Recognized apparent model instructions and control/zero-width characters are excluded from the outbound copy, not raw text. Partial manual fields remain editable and no save, paste or edit calls a provider.
@@ -143,7 +143,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T4-B — Application tracker, approvals and replay-safe history API
 
-- [ ] **Do:** Persist independent Application attempts and implement backend-verified status actions and guarded Job removal.
+- [x] **Do:** Persist independent Application attempts and implement backend-verified status actions and guarded Job removal.
 - **Consumes:** T3-B `JobSummary` and Job references; T1 transaction and ownership seams.
 - **Produces:** Application endpoints, `StatusActionResult`, append-only events, `ActionConfirmation` issue/verify contract and confirmed `DELETE /jobs/{id}` with `JOB_HAS_APPLICATIONS` protection.
 - **Acceptance:** Jobs can exist without Applications and support several attempts; views use current Job fields. Filtering and deadline sort work; missing submitted CV is representable. Direct moves and corrections record actual from/to, time and note. Invalid Applied confirmation does not write. Lost response → later transition → retry reports the current status without a new event or confirmation. New stale actions (including after a change away and back), changed replay payloads, foreign references and forced history failures make no partial writes. Concurrent duplicates produce one event. Confirmed Job removal blocks when an Application exists, makes no provider call, and treats missing/foreign Jobs identically.
@@ -156,7 +156,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T2 — Browser shell, generated client and translation checks
 
-- [ ] **Do:** Build the same-origin React shell with navigation, local/model status, reusable states, locale/message formatting and automated catalog checks.
+- [x] **Do:** Build the same-origin React shell with navigation, local/model status, reusable states, locale/message formatting and automated catalog checks.
 - **Consumes:** T1 static-asset, workspace and error contracts and published OpenAPI artifact; UI brief §§1.1–1.5.
 - **Produces:** React build assets, typed same-origin `api`, translation helpers, feature mount points and npm scripts `generate:api`, `check:catalogs`, `check`, `test` and `test:e2e`.
 - **Acceptance:** Client generation is reproducible and drift checked. Catalog checks catch missing keys, invalid ICU and uncataloged visible or accessible strings, with positive and negative fixtures. English fallback stays client-side and leaves original text alone; long messages, pseudo-locale and CJK content remain readable. Model status is accurate and the bottom-right stays empty. First-run disclosure says where data is stored, what optional model actions send and why local deletion cannot govern provider retention; dismissal does not gate Job entry.
@@ -167,7 +167,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T3-F — Jobs home and Job editor
 
-- [ ] **Do:** Deliver the Jobs home and Job detail for paste, manual entry, duplicate warning, correction and confirmed removal.
+- [x] **Do:** Deliver the Jobs home and Job detail for paste, manual entry, duplicate warning, correction and confirmed removal.
 - **Consumes:** T2 shell, catalog and generated client; T3-B Job DTOs and duplicate-check contract; T4-B confirmation, removal and conflict codes.
 - **Produces:** Job list/detail routes and field editor, with Job detail mount points for match and extraction views.
 - **Acceptance:** A Candidate can paste unchanged text or save incomplete manual fields, open an offered duplicate or continue creating a new Job, and correct fields beside the original. Source links are not fetched or previewed automatically. Removal explains the consequence before confirmation; cancellation does not delete and linked Applications yield a cataloged explanation. No model action is triggered in these flows.
@@ -195,7 +195,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T5-B — Candidate Profile and self-reporting API
 
-- [ ] **Do:** Persist independently optional Candidate facts and preferences, including explicit situation shortcuts.
+- [x] **Do:** Persist independently optional Candidate facts and preferences, including explicit situation shortcuts.
 - **Consumes:** T1 ownership and coded errors; [ADR-0003](../../adr/0003-separate-advisory-eligibility-from-preferences.md).
 - **Produces:** `ProfileService.get/patch/applyWorkRightsStatement`, typed Profile snapshot and statement-ID-to-facts truth table for three HK work-rights facts, date precision/status, experience months, language levels and preferences.
 - **Acceptance:** Omission preserves the field, explicit null clears it, and zero months is known. Residency or visa notes alone never set Work Permission or Sponsorship to Start. Each statement records only facts it states; test explicit clears separately. Expected dates never become completed through elapsed time. No CV inference, Career Stage, Profile completion requirement or provider call.
@@ -412,5 +412,6 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 |---|---|---|
 | 2026-11-23 | Created the type-1 plan; proposed stack pins, API, five delivery slices and T1–T13. | Initial |
 | 2026-11-23 | At the user's request, grouped every slice into Backend and Frontend; replaced the ten mixed tasks with focused `-B`/`-F` handoffs. Updated API ownership, dependencies and verification; kept product behavior and all five integrated exits. | Material — task dependencies and verification |
+| 2026-11-30 | T5-B implemented from its type-2 plan: pinned the four statement IDs and truth table (pure overlay; `non_resident_needs_sponsorship` never clears an existing Work Permission), the language scale `none/basic/conversational/proficient/fluent` (native folds to fluent in T6-B), and mirrored Job-module vocabularies for degree level, desired level, work mode and employment type. Added `/profile`, `/profile/work-rights-statement` and migration `V4__candidate_profile.sql`. | Equivalent — implementation discovery |
 
 Record equivalent implementation discoveries (including moved files) here and continue. For task splits/merges, partition acceptance, assign replacement IDs, and rewire downstream dependencies before work begins. If behavior, shared contracts, dependencies, verification policy or risk changes materially, update this plan and get agreement before continuing.

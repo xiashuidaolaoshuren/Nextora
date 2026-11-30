@@ -354,6 +354,53 @@ paths:
                   $ref: '#/components/schemas/ApplicationEvent'
         default:
           $ref: '#/components/responses/Problem'
+  /profile:
+    get:
+      operationId: getProfile
+      responses:
+        '200':
+          description: Candidate Profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchProfileRequest'
+      responses:
+        '200':
+          description: Updated Candidate Profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        default:
+          $ref: '#/components/responses/Problem'
+  /profile/work-rights-statement:
+    post:
+      operationId: applyWorkRightsStatement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyWorkRightsStatementRequest'
+      responses:
+        '200':
+          description: Candidate Profile after applying the statement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
   responses:
     Problem:
@@ -953,3 +1000,262 @@ components:
         statusRevision:
           type: integer
           format: int64
+    Profile:
+      type: object
+      description: 'Candidate Profile. A null fact means Not sure or unknown, never No. Lists are empty when unset.'
+      properties:
+        hongKongPermanentResident:
+          type: boolean
+          nullable: true
+        workPermission:
+          type: string
+          nullable: true
+          enum:
+            - 'yes'
+            - 'yes_with_restrictions'
+            - 'no'
+        sponsorshipToStart:
+          type: boolean
+          nullable: true
+        visaStatus:
+          type: string
+          nullable: true
+        permissionValidUntil:
+          type: string
+          format: date
+          nullable: true
+        restrictionNotes:
+          type: string
+          nullable: true
+        graduationDates:
+          type: array
+          items:
+            $ref: '#/components/schemas/GraduationDate'
+        fullTimeExperienceMonths:
+          type: integer
+          nullable: true
+        languages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageAbility'
+        preferredDistricts:
+          type: array
+          items:
+            type: string
+        workModes:
+          type: array
+          items:
+            type: string
+            enum:
+              - onsite
+              - hybrid
+              - remote
+        preferredEmploymentTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - full_time
+              - part_time
+              - contract
+              - temporary
+              - internship
+        targetRoles:
+          type: array
+          items:
+            type: string
+        desiredLevel:
+          type: string
+          nullable: true
+          enum:
+            - entry
+            - junior
+            - mid
+            - senior
+            - lead
+        salaryFloorHkdMonthly:
+          type: integer
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    GraduationDate:
+      type: object
+      required:
+        - degreeLevel
+        - status
+        - year
+        - month
+      properties:
+        degreeLevel:
+          type: string
+          enum:
+            - associate
+            - bachelor
+            - master
+            - doctorate
+        status:
+          type: string
+          enum:
+            - completed
+            - expected
+        year:
+          type: integer
+        month:
+          type: integer
+        day:
+          type: integer
+          nullable: true
+    LanguageAbility:
+      type: object
+      required:
+        - language
+        - level
+      properties:
+        language:
+          type: string
+        level:
+          type: string
+          enum:
+            - none
+            - basic
+            - conversational
+            - proficient
+            - fluent
+    PatchProfileRequest:
+      type: object
+      description: >-
+        Omitted properties are unchanged; an explicit null clears a fact to unknown/Not sure.
+        Lists are replaced wholesale, and an explicit null clears a list.
+      properties:
+        hongKongPermanentResident:
+          type: boolean
+          nullable: true
+        workPermission:
+          type: string
+          nullable: true
+          enum:
+            - 'yes'
+            - 'yes_with_restrictions'
+            - 'no'
+        sponsorshipToStart:
+          type: boolean
+          nullable: true
+        visaStatus:
+          type: string
+          nullable: true
+        permissionValidUntil:
+          type: string
+          format: date
+          nullable: true
+        restrictionNotes:
+          type: string
+          nullable: true
+        graduationDates:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required:
+              - degreeLevel
+              - status
+              - year
+              - month
+            properties:
+              degreeLevel:
+                type: string
+                enum:
+                  - associate
+                  - bachelor
+                  - master
+                  - doctorate
+              status:
+                type: string
+                enum:
+                  - completed
+                  - expected
+              year:
+                type: integer
+              month:
+                type: integer
+              day:
+                type: integer
+                nullable: true
+        fullTimeExperienceMonths:
+          type: integer
+          nullable: true
+        languages:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required:
+              - language
+              - level
+            properties:
+              language:
+                type: string
+              level:
+                type: string
+                enum:
+                  - none
+                  - basic
+                  - conversational
+                  - proficient
+                  - fluent
+        preferredDistricts:
+          type: array
+          nullable: true
+          items:
+            type: string
+        workModes:
+          type: array
+          nullable: true
+          items:
+            type: string
+            enum:
+              - onsite
+              - hybrid
+              - remote
+        preferredEmploymentTypes:
+          type: array
+          nullable: true
+          items:
+            type: string
+            enum:
+              - full_time
+              - part_time
+              - contract
+              - temporary
+              - internship
+        targetRoles:
+          type: array
+          nullable: true
+          items:
+            type: string
+        salaryFloorHkdMonthly:
+          type: integer
+          nullable: true
+        desiredLevel:
+          type: string
+          nullable: true
+          enum:
+            - entry
+            - junior
+            - mid
+            - senior
+            - lead
+    ApplyWorkRightsStatementRequest:
+      type: object
+      description: Applies only the facts the chosen statement's wording states outright; other facts are untouched.
+      required:
+        - statementId
+      properties:
+        statementId:
+          type: string
+          enum:
+            - hk_permanent_resident
+            - non_resident_with_work_permission
+            - non_resident_needs_sponsorship
+            - other_or_not_sure
