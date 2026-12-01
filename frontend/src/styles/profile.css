@@ -1,0 +1,274 @@
+/* Candidate Profile: layout ported from the OpenDesign prototype. Color, space and type use tokens only. */
+
+.p-card {
+  margin-bottom: var(--s5);
+}
+
+.p-card .card-head {
+  display: grid;
+  gap: 2px;
+}
+
+.p-card .card-head p {
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
+}
+
+.p-rows {
+  display: grid;
+}
+
+.p-row {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--s4);
+  padding: var(--s4) var(--s6);
+  border-bottom: 1px solid var(--border);
+  align-items: start;
+}
+
+.p-row:last-child {
+  border-bottom: 0;
+}
+
+.p-row > .od-field {
+  padding-top: var(--s2);
+}
+
+.p-row.stack {
+  grid-template-columns: 1fr;
+  gap: var(--s2);
+}
+
+.p-label {
+  font-weight: 600;
+}
+
+.p-help {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+
+.p-control {
+  display: grid;
+  gap: var(--s2);
+}
+
+.p-control .od-row {
+  flex-wrap: wrap;
+}
+
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.choice {
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  border-radius: var(--r-md);
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 500;
+  color: inherit;
+}
+
+.choice:hover {
+  background: var(--hover);
+}
+
+.choice[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.chip-x {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  font-size: var(--fs-sm);
+}
+
+.chip-x button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-muted);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.chip-x button:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+/* Right to work: situation shortcuts, follow-up, personal notes. */
+
+.situations {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s4) var(--s6);
+}
+
+.situations .od-stack {
+  display: grid;
+  gap: var(--s2);
+}
+
+.situation {
+  display: flex;
+  gap: var(--s3);
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  padding: var(--s3) 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.situation:hover {
+  background: var(--hover);
+}
+
+.situation[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: #fcfbf9;
+}
+
+.situation .radio {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  flex: none;
+  margin-top: 2px;
+  display: grid;
+  place-items: center;
+}
+
+.situation[aria-checked="true"] .radio {
+  border-color: var(--accent);
+}
+
+.situation[aria-checked="true"] .radio::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.situation .s-text {
+  display: grid;
+  gap: 2px;
+}
+
+.situation .s-title {
+  font-weight: 600;
+}
+
+.situation .s-sub {
+  font-size: var(--fs-sm);
+  color: var(--ink-muted);
+}
+
+.followup {
+  margin: 0 var(--s6) var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: #fbf9f6;
+  display: grid;
+  gap: var(--s2);
+}
+
+.notes-disc {
+  border-top: 1px solid var(--border);
+}
+
+.notes-disc summary {
+  cursor: pointer;
+  padding: var(--s4) var(--s6);
+  font-weight: 600;
+  list-style: none;
+}
+
+.notes-disc summary::-webkit-details-marker {
+  display: none;
+}
+
+.notes-disc summary .muted {
+  font-weight: 400;
+  font-size: var(--fs-sm);
+}
+
+/* Education and experience. */
+
+.deg-list {
+  display: grid;
+  gap: var(--s2);
+}
+
+.deg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+  padding: var(--s2) 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: #fff;
+}
+
+.deg-row .select {
+  width: auto;
+}
+
+.exp-inputs {
+  display: flex;
+  gap: var(--s3);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.exp-inputs label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+
+.exp-inputs .input {
+  width: 88px;
+}
+
+@media (max-width: 720px) {
+  .p-row {
+    grid-template-columns: 1fr;
+    gap: var(--s2);
+    padding: var(--s4) var(--s4);
+  }
+
+  .situations,
+  .followup {
+    margin-left: var(--s4);
+    margin-right: var(--s4);
+    padding-left: var(--s4);
+    padding-right: var(--s4);
+  }
+}
