@@ -25,20 +25,31 @@ export function ProfilePage() {
     body = (
       <>
         <section className="card p-card" aria-labelledby="rtw-h">
-          <h2 id="rtw-h">{t('profile.section.workRights.title')}</h2>
+          <div className="card-head">
+            <h2 id="rtw-h">{t('profile.section.workRights.title')}</h2>
+            <p>{t('profile.section.workRights.help')}</p>
+          </div>
           <WorkRightsSection profile={profile.data} />
         </section>
         <section className="card p-card" aria-labelledby="lg-h">
-          <h2 id="lg-h">{t('profile.section.languages.title')}</h2>
+          <div className="card-head">
+            <h2 id="lg-h">{t('profile.section.languages.title')}</h2>
+            <p>{t('profile.section.languages.help')}</p>
+          </div>
           <LanguagesSection profile={profile.data} />
         </section>
         <section className="card p-card" aria-labelledby="ed-h">
-          <h2 id="ed-h">{t('profile.section.education.title')}</h2>
+          <div className="card-head">
+            <h2 id="ed-h">{t('profile.section.education.title')}</h2>
+            <p>{t('profile.section.education.help')}</p>
+          </div>
           <EducationExperienceSection profile={profile.data} />
         </section>
         <section className="card p-card" aria-labelledby="pf-h">
-          <h2 id="pf-h">{t('profile.section.preferences.title')}</h2>
-          <p className="p-help">{t('profile.pref.helpAll')}</p>
+          <div className="card-head">
+            <h2 id="pf-h">{t('profile.section.preferences.title')}</h2>
+            <p>{t('profile.pref.helpAll')}</p>
+          </div>
           <PreferencesSection profile={profile.data} />
         </section>
       </>

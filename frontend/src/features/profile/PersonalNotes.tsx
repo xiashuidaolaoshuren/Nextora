@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useT } from '../../i18n/useT'
 import type { components } from '../../api/schema'
 import type { MessageId } from '../../i18n/messages'
+import { saveFailureMessageId } from './saveError'
 import { useProfilePatch, type PatchProfileBody } from './useProfilePatch'
 
 type Profile = components['schemas']['Profile']
@@ -24,10 +25,18 @@ export function PersonalNotes({ profile }: { profile: Profile }) {
     restrictionNotes: profile.restrictionNotes ?? '',
   })
 
-  function commit(key: NoteKey) {
+  const [errors, setErrors] = useState<Partial<Record<NoteKey, string>>>({})
+
+  // Each note reports its own outcome. mutateAsync keeps a failure with the note that caused it.
+  async function commit(key: NoteKey) {
     const trimmed = values[key].trim()
     const body = { [key]: trimmed === '' ? null : trimmed } as PatchProfileBody
-    save.mutate(body)
+    try {
+      await save.mutateAsync(body)
+      setErrors((previous) => ({ ...previous, [key]: undefined }))
+    } catch (failure) {
+      setErrors((previous) => ({ ...previous, [key]: t(saveFailureMessageId(failure)) }))
+    }
   }
 
   return (
@@ -54,6 +63,7 @@ export function PersonalNotes({ profile }: { profile: Profile }) {
                 onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
                 onBlur={() => commit(field.key)}
               />
+              {errors[field.key] ? <span className="field-error">{errors[field.key]}</span> : null}
             </div>
           </div>
         ))}

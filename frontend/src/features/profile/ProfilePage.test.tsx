@@ -400,6 +400,7 @@ describe('ProfilePage', () => {
 
     renderProfile()
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
     const followup = await screen.findByRole('group', { name: 'Can you work in Hong Kong now?' })
     expect(within(followup).getByRole('button', { name: 'Yes, without restrictions' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(followup).getAllByRole('button')).toHaveLength(4)
@@ -624,6 +625,280 @@ describe('ProfilePage', () => {
         { language: 'English', level: 'basic' },
       ],
     })
+  })
+
+  it('shows the rejection under the residency question when its save fails', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('PATCH', '/profile', () => ({
+      status: 400,
+      body: {
+        type: 'about:blank',
+        title: 'Validation failed',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        errors: [{ field: 'hongKongPermanentResident', code: 'UNSUPPORTED_VALUE' }],
+      },
+    }))
+
+    renderProfile()
+
+    const residency = await screen.findByRole('group', { name: 'Are you a Hong Kong permanent resident?' })
+    fireEvent.click(within(residency).getByRole('button', { name: 'Yes' }))
+
+    await waitFor(() => {
+      expect(document.getElementById('pq-residency')?.textContent).toContain('Choose one of the listed options.')
+    })
+    expect(within(residency).getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('shows a message by the situation list when a situation statement fails to save', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('POST', '/profile/work-rights-statement', () => ({
+      status: 500,
+      body: { type: 'about:blank', title: 'Error', status: 500, code: 'INTERNAL' },
+    }))
+
+    renderProfile()
+
+    const group = await screen.findByRole('radiogroup', { name: 'Which describes you?' })
+    fireEvent.click(within(group).getByRole('radio', { name: /^I'm a Hong Kong permanent resident\./ }))
+
+    await waitFor(() => {
+      expect(group.parentElement?.textContent).toContain('Something went wrong. Try again.')
+    })
+  })
+
+  it.each([
+    ['13.5 years', { years: '13.5', months: '' }],
+    ['12 months', { years: '', months: '12' }],
+    ['61 years', { years: '61', months: '' }],
+  ])('does not save experience of %s, and says the allowed range instead', async (_label, { years, months }) => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('PATCH', '/profile', () => ({ body: EMPTY }))
+
+    renderProfile()
+
+    const yearsInput = await screen.findByLabelText('Years of full-time work experience')
+    const monthsInput = screen.getByLabelText('Months of full-time work experience')
+    fireEvent.change(yearsInput, { target: { value: years } })
+    fireEvent.change(monthsInput, { target: { value: months } })
+    fireEvent.blur(monthsInput)
+
+    expect(await screen.findByText('Enter whole years from 0 to 60 and months from 0 to 11.')).toBeInTheDocument()
+    expect(api.requests.some((r) => r.method === 'PATCH')).toBe(false)
+  })
+
+  it('shows a failed experience save on the experience row', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('PATCH', '/profile', () => ({
+      status: 500,
+      body: { type: 'about:blank', title: 'Error', status: 500, code: 'INTERNAL' },
+    }))
+
+    renderProfile()
+
+    const yearsInput = await screen.findByLabelText('Years of full-time work experience')
+    fireEvent.change(yearsInput, { target: { value: '5' } })
+    fireEvent.blur(yearsInput)
+
+    await waitFor(() => {
+      expect(document.getElementById('prow-exp')?.textContent).toContain('Something went wrong. Try again.')
+    })
+  })
+
+  it('shows a failed note save on that note row, and a later successful save clears it', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    let saves = 0
+    api.on('PATCH', '/profile', ({ body }) => {
+      saves += 1
+      if (saves === 1) {
+        return { status: 500, body: { type: 'about:blank', title: 'Error', status: 500, code: 'INTERNAL' } }
+      }
+      return { body: { ...EMPTY, ...(body as object) } }
+    })
+
+    renderProfile()
+
+    fireEvent.click(await screen.findByText('Personal notes'))
+    const visa = screen.getByLabelText('Visa status')
+    const row = visa.closest('.p-row') as HTMLElement
+    fireEvent.change(visa, { target: { value: 'Student visa' } })
+    fireEvent.blur(visa)
+
+    await waitFor(() => expect(row.textContent).toContain('Something went wrong. Try again.'))
+
+    fireEvent.change(visa, { target: { value: 'Student visa, renewed' } })
+    fireEvent.blur(visa)
+
+    await waitFor(() => expect(row.textContent).not.toContain('Something went wrong. Try again.'))
+  })
+
+  it('shows a too-small salary message on the salary row, not at the foot of the section', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('PATCH', '/profile', () => ({
+      status: 400,
+      body: {
+        type: 'about:blank',
+        title: 'Validation failed',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        errors: [{ field: 'salaryFloorHkdMonthly', code: 'LESS_THAN_MIN' }],
+      },
+    }))
+
+    renderProfile()
+
+    const salary = await screen.findByLabelText('Salary floor in HKD per month')
+    fireEvent.change(salary, { target: { value: '-5' } })
+    fireEvent.blur(salary)
+
+    await waitFor(() => {
+      expect(document.getElementById('prow-salary')?.textContent).toContain('This value is too small.')
+    })
+  })
+
+  it('shows a failed work-mode save on the work-modes row', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('PATCH', '/profile', () => ({
+      status: 500,
+      body: { type: 'about:blank', title: 'Error', status: 500, code: 'INTERNAL' },
+    }))
+
+    renderProfile()
+
+    const modes = await screen.findByRole('group', { name: 'Work modes' })
+    fireEvent.click(within(modes).getByRole('button', { name: 'Remote' }))
+
+    await waitFor(() => {
+      expect(document.getElementById('prow-workModes')?.textContent).toContain('Something went wrong. Try again.')
+    })
+  })
+
+  it('shows a saved situation a as a summary with a Change button instead of the choices', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({
+      body: { ...EMPTY, hongKongPermanentResident: true, workPermission: 'yes', sponsorshipToStart: false },
+    }))
+
+    renderProfile()
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Which describes you?' })).toBeNull()
+  })
+
+  it('opens the choices with the saved situation checked when Change is pressed', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({
+      body: { ...EMPTY, hongKongPermanentResident: true, workPermission: 'yes', sponsorshipToStart: false },
+    }))
+
+    renderProfile()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+
+    const group = await screen.findByRole('radiogroup', { name: 'Which describes you?' })
+    expect(within(group).getByRole('radio', { name: /^I'm a Hong Kong permanent resident\./ })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull()
+  })
+
+  it('returns to the summary once a changed situation of a or b is saved', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({
+      body: { ...EMPTY, hongKongPermanentResident: true, workPermission: 'yes', sponsorshipToStart: false },
+    }))
+    api.on('POST', '/profile/work-rights-statement', () => ({
+      body: { ...EMPTY, hongKongPermanentResident: false, workPermission: 'yes', sponsorshipToStart: false },
+    }))
+
+    renderProfile()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    const group = await screen.findByRole('radiogroup', { name: 'Which describes you?' })
+    fireEvent.click(within(group).getByRole('radio', { name: /^I'm not a Hong Kong permanent resident, but I can work/ }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('stays open with the error when a changed situation fails to save', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({
+      body: { ...EMPTY, hongKongPermanentResident: true, workPermission: 'yes', sponsorshipToStart: false },
+    }))
+    api.on('POST', '/profile/work-rights-statement', () => ({
+      status: 500,
+      body: { type: 'about:blank', title: 'Error', status: 500, code: 'INTERNAL' },
+    }))
+
+    renderProfile()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    const group = await screen.findByRole('radiogroup', { name: 'Which describes you?' })
+    fireEvent.click(within(group).getByRole('radio', { name: /^I'm not a Hong Kong permanent resident, but I can work/ }))
+
+    await waitFor(() => expect(group.parentElement?.textContent).toContain('Something went wrong. Try again.'))
+    expect(screen.queryByText('Saved')).toBeNull()
+  })
+
+  it('keeps the three questions open when their answers add up to a or b', async () => {
+    const api = installMockApi()
+    let saved: Record<string, unknown> = { ...EMPTY }
+    api.on('GET', '/profile', () => ({ body: saved }))
+    api.on('PATCH', '/profile', ({ body }) => {
+      saved = { ...saved, ...(body as object) }
+      return { body: saved }
+    })
+
+    renderProfile()
+
+    const group = await screen.findByRole('radiogroup', { name: 'Which describes you?' })
+    fireEvent.click(within(group).getByRole('radio', { name: /^Something else, or I'm not sure/ }))
+
+    const residency = await screen.findByRole('group', { name: 'Are you a Hong Kong permanent resident?' })
+    fireEvent.click(within(residency).getByRole('button', { name: 'No' }))
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Can you work in Hong Kong now?' })).getByRole('button', { name: 'Yes, without restrictions' }))
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(2))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Would a new employer need to apply for a work visa or approval before you can start?' })).getByRole('button', { name: 'No, I can start without it' }))
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(3))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(screen.getByRole('group', { name: 'Are you a Hong Kong permanent resident?' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Can you work in Hong Kong now?' })).toBeInTheDocument()
+    expect(screen.queryByText('Saved')).toBeNull()
+  })
+
+  it('explains under an unanswered work-rights question that it shows as Unknown, and drops that line once answered', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({
+      body: { ...EMPTY, hongKongPermanentResident: true },
+    }))
+
+    renderProfile()
+
+    await screen.findByRole('group', { name: 'Are you a Hong Kong permanent resident?' })
+    const unanswered = document.getElementById('pq-canWork')
+    expect(unanswered?.textContent).toContain('Until you answer, checks that need this show as Unknown, never as No.')
+    expect(document.getElementById('pq-residency')?.textContent).not.toContain('Until you answer')
+  })
+
+  it('shows degree months by name while keeping their two-digit values', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+
+    renderProfile()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add degree' }))
+    const month = screen.getByLabelText('Month')
+    const march = within(month).getByRole('option', { name: 'March' })
+    expect((march as HTMLOptionElement).value).toBe('03')
   })
 
   it('shows a loading message while the profile is being fetched', async () => {

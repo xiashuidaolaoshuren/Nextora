@@ -10,6 +10,8 @@ type DesiredLevel = NonNullable<Profile['desiredLevel']>
 type WorkMode = NonNullable<Profile['workModes']>[number]
 type EmploymentType = NonNullable<Profile['preferredEmploymentTypes']>[number]
 
+type RowKey = 'desiredLevel' | 'workModes' | 'employmentTypes' | 'districts' | 'targetRoles' | 'salary'
+
 // Preferences are shown for information. None of them count for or against a job.
 const DESIRED_LEVELS: Array<{ value: DesiredLevel; labelId: MessageId }> = [
   { value: 'entry', labelId: 'job.enum.experienceLevel.entry' },
@@ -58,22 +60,24 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
   const save = useProfilePatch()
   const [role, setRole] = useState('')
   const [salary, setSalary] = useState(profile.salaryFloorHkdMonthly == null ? '' : String(profile.salaryFloorHkdMonthly))
-  const [error, setError] = useState<string | null>(null)
+  const [rowErrors, setRowErrors] = useState<Partial<Record<RowKey, string>>>({})
 
   const districts = profile.preferredDistricts ?? []
   const roles = profile.targetRoles ?? []
   const workModes = profile.workModes ?? []
   const employmentTypes = profile.preferredEmploymentTypes ?? []
 
-  function send(input: PatchProfileInput) {
-    save.mutate(input, {
-      onSuccess: () => setError(null),
-      onError: (failure) => {
-        const problem = failure as ProblemBody | undefined
-        const code = problem?.errors?.[0]?.code
-        setError(code === 'LESS_THAN_MIN' ? t('profile.error.lessThanMin') : t(fieldErrorMessageId(code)))
-      },
-    })
+  // Each row reports its own outcome, so mutateAsync is used and a failure stays with the row that caused it.
+  async function send(row: RowKey, input: PatchProfileInput) {
+    try {
+      await save.mutateAsync(input)
+      setRowErrors((previous) => ({ ...previous, [row]: undefined }))
+    } catch (failure) {
+      const problem = failure as ProblemBody | undefined
+      const code = problem?.errors?.[0]?.code
+      const message = code === 'LESS_THAN_MIN' ? t('profile.error.lessThanMin') : t(fieldErrorMessageId(code))
+      setRowErrors((previous) => ({ ...previous, [row]: message }))
+    }
   }
 
   function addRole() {
@@ -82,7 +86,12 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
     if (trimmed === '' || roles.some((r) => r.toLowerCase() === trimmed.toLowerCase())) {
       return
     }
-    send((current) => ({ targetRoles: [...(current.targetRoles ?? []), trimmed] }))
+    void send('targetRoles', (current) => ({ targetRoles: [...(current.targetRoles ?? []), trimmed] }))
+  }
+
+  function rowError(row: RowKey) {
+    const message = rowErrors[row]
+    return message ? <span className="field-error">{message}</span> : null
   }
 
   return (
@@ -100,16 +109,21 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
                 type="button"
                 className="choice"
                 aria-pressed={profile.desiredLevel === level.value}
-                onClick={() => send({ desiredLevel: profile.desiredLevel === level.value ? null : level.value })}
+                onClick={() =>
+                  void send('desiredLevel', {
+                    desiredLevel: profile.desiredLevel === level.value ? null : level.value,
+                  })
+                }
               >
                 {t(level.labelId)}
               </button>
             ))}
           </div>
+          {rowError('desiredLevel')}
         </div>
       </div>
 
-      <div className="p-row">
+      <div className="p-row" id="prow-workModes">
         <div className="od-field">
           <span className="p-label">{t('profile.pref.workModes')}</span>
         </div>
@@ -121,16 +135,17 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
                 type="button"
                 className="choice"
                 aria-pressed={workModes.includes(mode.value)}
-                onClick={() => send((current) => ({ workModes: toggled(current.workModes ?? [], mode.value) }))}
+                onClick={() => void send('workModes', (current) => ({ workModes: toggled(current.workModes ?? [], mode.value) }))}
               >
                 {t(mode.labelId)}
               </button>
             ))}
           </div>
+          {rowError('workModes')}
         </div>
       </div>
 
-      <div className="p-row">
+      <div className="p-row" id="prow-employmentTypes">
         <div className="od-field">
           <span className="p-label">{t('profile.pref.employmentTypes')}</span>
         </div>
@@ -143,7 +158,7 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
                 className="choice"
                 aria-pressed={employmentTypes.includes(type.value)}
                 onClick={() =>
-                  send((current) => ({
+                  void send('employmentTypes', (current) => ({
                     preferredEmploymentTypes: toggled(current.preferredEmploymentTypes ?? [], type.value),
                   }))
                 }
@@ -152,10 +167,11 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
               </button>
             ))}
           </div>
+          {rowError('employmentTypes')}
         </div>
       </div>
 
-      <div className="p-row">
+      <div className="p-row" id="prow-districts">
         <div className="od-field">
           <span className="p-label">{t('profile.pref.districts')}</span>
         </div>
@@ -169,7 +185,7 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
                   type="button"
                   aria-label={t('profile.pref.removeAria', { item: district })}
                   onClick={() =>
-                    send((current) => ({
+                    void send('districts', (current) => ({
                       preferredDistricts: (current.preferredDistricts ?? []).filter((d) => d !== district),
                     }))
                   }
@@ -191,7 +207,7 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
             onChange={(event) => {
               if (event.target.value !== '') {
                 const added = event.target.value
-                send((current) => ({ preferredDistricts: [...(current.preferredDistricts ?? []), added] }))
+                void send('districts', (current) => ({ preferredDistricts: [...(current.preferredDistricts ?? []), added] }))
               }
             }}
           >
@@ -202,10 +218,11 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
               </option>
             ))}
           </select>
+          {rowError('districts')}
         </div>
       </div>
 
-      <div className="p-row">
+      <div className="p-row" id="prow-targetRoles">
         <div className="od-field">
           <span className="p-label">{t('profile.pref.targetRoles')}</span>
         </div>
@@ -218,7 +235,9 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
                 <button
                   type="button"
                   aria-label={t('profile.pref.removeAria', { item: r })}
-                  onClick={() => send((current) => ({ targetRoles: (current.targetRoles ?? []).filter((x) => x !== r) }))}
+                  onClick={() =>
+                    void send('targetRoles', (current) => ({ targetRoles: (current.targetRoles ?? []).filter((x) => x !== r) }))
+                  }
                 >
                   {t('profile.pref.remove')}
                 </button>
@@ -246,10 +265,11 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
               {t('profile.pref.add')}
             </button>
           </div>
+          {rowError('targetRoles')}
         </div>
       </div>
 
-      <div className="p-row">
+      <div className="p-row" id="prow-salary">
         <div className="od-field">
           <span className="p-label">{t('profile.pref.salary')}</span>
           <span className="p-help">{t('profile.pref.salaryHelp')}</span>
@@ -265,11 +285,13 @@ export function PreferencesSection({ profile }: { profile: Profile }) {
             aria-label={t('profile.pref.salaryAria')}
             value={salary}
             onChange={(event) => setSalary(event.target.value)}
-            onBlur={() => send({ salaryFloorHkdMonthly: salary.trim() === '' ? null : Number(salary) })}
+            onBlur={() =>
+              void send('salary', { salaryFloorHkdMonthly: salary.trim() === '' ? null : Number(salary) })
+            }
           />
+          {rowError('salary')}
         </div>
       </div>
-      {error ? <span className="field-error">{error}</span> : null}
     </div>
   )
 }

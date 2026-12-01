@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { useT } from '../../i18n/useT'
 import type { MessageId } from '../../i18n/messages'
 import type { components } from '../../api/schema'
-import { ChoiceQuestion, type ChoiceOption } from './ChoiceQuestion'
+import { CanWorkQuestion, NeedsVisaQuestion, ResidencyQuestion } from './WorkFactQuestions'
 import { PersonalNotes } from './PersonalNotes'
 import { toProfileVm, type Situation } from './profileVm'
-import { useProfilePatch, type PatchProfileBody } from './useProfilePatch'
+import { saveFailureMessageId } from './saveError'
 import { useWorkRightsStatement, type StatementId } from './useWorkRightsStatement'
 
 type Profile = components['schemas']['Profile']
@@ -29,59 +29,85 @@ const SITUATION_COPY: Record<(typeof SITUATION_KEYS)[number], { title: MessageId
   d: { title: 'profile.sit.d.title', sub: 'profile.sit.d.sub' },
 }
 
-function canWorkValue(profile: Profile): string | null {
-  if (profile.workPermission == null) {
-    return null
+// The saved summary, one whole message per situation. Situation c also says what the Candidate answered for work now.
+function summaryMessageId(profile: Profile, situation: Situation | null): MessageId | null {
+  if (situation === 'a') {
+    return 'profile.sum.a'
   }
-  if (profile.workPermission === 'yes') {
-    return 'unrestricted'
+  if (situation === 'b') {
+    return 'profile.sum.b'
   }
-  return profile.workPermission === 'yes_with_restrictions' ? 'restricted' : 'no'
+  if (situation === 'c') {
+    const permission = profile.workPermission
+    if (permission === 'yes') {
+      return 'profile.sum.c.unrestricted'
+    }
+    if (permission === 'yes_with_restrictions') {
+      return 'profile.sum.c.restricted'
+    }
+    if (permission === 'no') {
+      return 'profile.sum.c.no'
+    }
+    return 'profile.sum.c.notAnswered'
+  }
+  return null
 }
 
-function canWorkPatch(value: string): PatchProfileBody {
-  const workPermission =
-    value === 'unrestricted' ? 'yes' : value === 'restricted' ? 'yes_with_restrictions' : value === 'no' ? 'no' : null
-  return { workPermission }
-}
-
-// Each answer changes only the fact its question asks about. "Not sure" clears that fact to null.
 export function WorkRightsSection({ profile }: { profile: Profile }) {
   const t = useT()
-  const save = useProfilePatch()
   const statement = useWorkRightsStatement()
   const [pick, setPick] = useState<'d' | null>(null)
+  const [statementError, setStatementError] = useState<string | null>(null)
+  // Choosing c or "something else" opens the choices, so the follow-up or the three questions stay on screen.
+  const [editing, setEditing] = useState(false)
+
+  const saved = toProfileVm(profile).situation
 
   // A local pick (c or "something else") decides which questions show; otherwise the saved facts do.
-  const shown: ShownSituation = pick ?? toProfileVm(profile).situation
-
-  const residency = profile.hongKongPermanentResident == null ? null : profile.hongKongPermanentResident ? 'yes' : 'no'
-  const canWork = canWorkValue(profile)
-  const needsVisa =
-    profile.sponsorshipToStart == null ? null : profile.sponsorshipToStart ? 'yes' : 'no'
-
-  function answer(body: PatchProfileBody) {
-    save.mutate(body)
-  }
+  const shown: ShownSituation = pick ?? saved
 
   function pickSituation(key: (typeof SITUATION_KEYS)[number]) {
     if (key === 'd') {
       setPick('d')
+      setEditing(true)
       return
     }
     setPick(null)
+    if (key === 'c') {
+      setEditing(true)
+    }
     const statementId = STATEMENT_FOR_SITUATION[key]
     if (statementId) {
-      statement.mutate(statementId)
+      statement.mutate(statementId, {
+        onSuccess: () => {
+          setStatementError(null)
+          // A saved a or b is a complete answer, so the section returns to its summary. A saved c stays open for the follow-up.
+          if (key === 'a' || key === 'b') {
+            setEditing(false)
+          }
+        },
+        onError: (failure) => setStatementError(t(saveFailureMessageId(failure))),
+      })
     }
   }
 
-  const canWorkOptions: ChoiceOption[] = [
-    { value: 'unrestricted', label: t('profile.rtw.canWork.unrestricted') },
-    { value: 'restricted', label: t('profile.rtw.canWork.restricted') },
-    { value: 'no', label: t('profile.rtw.canWork.no') },
-    { value: 'notsure', label: t('profile.rtw.notSure') },
-  ]
+  const summary = !editing ? summaryMessageId(profile, saved) : null
+  if (summary) {
+    return (
+      <>
+        <div className="rtw-sum">
+          <div className="sum-text">
+            <span className="mini-label">{t('profile.sum.label')}</span>
+            <span>{t(summary)}</span>
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>
+            {t('profile.sum.change')}
+          </button>
+        </div>
+        <PersonalNotes profile={profile} />
+      </>
+    )
+  }
 
   return (
     <>
@@ -107,49 +133,19 @@ export function WorkRightsSection({ profile }: { profile: Profile }) {
             </button>
           ))}
         </div>
+        <p className="p-help">{t('profile.rtw.savedNote')}</p>
+        {statementError ? <span className="field-error">{statementError}</span> : null}
       </div>
       {shown === 'c' ? (
         <div className="followup">
-          <ChoiceQuestion
-            id="canWork"
-            label={t('profile.rtw.canWork.label')}
-            selected={canWork}
-            options={canWorkOptions}
-            onSelect={(value) => answer(canWorkPatch(value))}
-          />
+          <CanWorkQuestion profile={profile} />
         </div>
       ) : null}
       {shown === 'a' || shown === 'b' || shown === 'c' ? null : (
         <div className="p-rows">
-          <ChoiceQuestion
-            id="residency"
-            label={t('profile.rtw.residency.label')}
-            selected={residency}
-            options={[
-              { value: 'yes', label: t('profile.rtw.residency.yes') },
-              { value: 'no', label: t('profile.rtw.residency.no') },
-            ]}
-            onSelect={(value) => answer({ hongKongPermanentResident: value === 'yes' })}
-            onClear={() => answer({ hongKongPermanentResident: null })}
-          />
-          <ChoiceQuestion
-            id="canWork"
-            label={t('profile.rtw.canWork.label')}
-            selected={canWork}
-            options={canWorkOptions}
-            onSelect={(value) => answer(canWorkPatch(value))}
-          />
-          <ChoiceQuestion
-            id="needsVisa"
-            label={t('profile.rtw.needsVisa.label')}
-            selected={needsVisa}
-            options={[
-              { value: 'no', label: t('profile.rtw.needsVisa.no') },
-              { value: 'yes', label: t('profile.rtw.needsVisa.yes') },
-              { value: 'notsure', label: t('profile.rtw.notSure') },
-            ]}
-            onSelect={(value) => answer({ sponsorshipToStart: value === 'notsure' ? null : value === 'yes' })}
-          />
+          <ResidencyQuestion profile={profile} />
+          <CanWorkQuestion profile={profile} />
+          <NeedsVisaQuestion profile={profile} />
         </div>
       )}
       <PersonalNotes profile={profile} />

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
 import { fieldErrorMessageId, type ProblemBody } from '../../api/problem'
 import type { components } from '../../api/schema'
 import type { MessageId } from '../../i18n/messages'
@@ -53,6 +54,7 @@ function rowsFromProfile(profile: Profile): DegreeRow[] {
 // Completed and expected stay separate: an expected date is stored as expected, never derived.
 export function DegreeRows({ profile }: { profile: Profile }) {
   const t = useT()
+  const intl = useIntl()
   const save = useProfilePatch()
   const nextId = useRef(0)
   const [rows, setRows] = useState<DegreeRow[]>(() => rowsFromProfile(profile))
@@ -144,9 +146,9 @@ export function DegreeRows({ profile }: { profile: Profile }) {
                 onChange={(event) => update(row.id, { month: event.target.value })}
               >
                 {row.month === '' ? <option value="">{t('profile.degree.month')}</option> : null}
-                {MONTHS.map((m) => (
+                {MONTHS.map((m, index) => (
                   <option key={m} value={m}>
-                    {m}
+                    {intl.formatDate(new Date(2000, index, 1), { month: 'long' })}
                   </option>
                 ))}
               </select>

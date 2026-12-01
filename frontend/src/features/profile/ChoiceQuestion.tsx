@@ -15,6 +15,8 @@ export function ChoiceQuestion({
   selected,
   onSelect,
   onClear,
+  error,
+  unknownHelp,
 }: {
   id: string
   label: string
@@ -22,6 +24,8 @@ export function ChoiceQuestion({
   selected: string | null
   onSelect: (value: string) => void
   onClear?: () => void
+  error?: string | null
+  unknownHelp?: string
 }) {
   const t = useT()
   const labelId = `${id}-label`
@@ -57,6 +61,8 @@ export function ChoiceQuestion({
             </button>
           ) : null}
         </div>
+        {selected === null && unknownHelp ? <span className="p-help">{unknownHelp}</span> : null}
+        {error ? <span className="field-error">{error}</span> : null}
       </div>
     </div>
   )
