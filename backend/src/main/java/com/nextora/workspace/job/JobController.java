@@ -30,11 +30,6 @@ public class JobController {
         this.objectMapper = objectMapper;
     }
 
-    @GetMapping
-    public List<JobSummary> list() {
-        return jobService.list();
-    }
-
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CreateJobResult create(@RequestBody CreateJobRequest request) {

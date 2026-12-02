@@ -65,6 +65,15 @@ class JobIntakeIsolationTest {
                 .satisfies(
                         ex -> assertThat(((RestClientResponseException) ex).getStatusCode().value()).isEqualTo(404));
 
+        assertThatThrownBy(() -> client.get().uri("/api/v1/jobs/" + jobId + "/match").retrieve().toBodilessEntity())
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(
+                        ex -> {
+                            var r = (RestClientResponseException) ex;
+                            assertThat(r.getStatusCode().value()).isEqualTo(404);
+                            assertThat(r.getResponseBodyAsString()).contains("NOT_FOUND");
+                        });
+
         String list = client.get().uri("/api/v1/jobs").retrieve().toEntity(String.class).getBody();
         assertThat(list).doesNotContain(jobId.toString());
 

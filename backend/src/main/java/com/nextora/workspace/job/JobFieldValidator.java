@@ -5,6 +5,8 @@ import com.nextora.workspace.common.api.JsonOptional;
 import com.nextora.workspace.common.api.ValidationFailure;
 
 import java.net.URI;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -22,6 +24,8 @@ final class JobFieldValidator {
             "work_permission",
             "sponsorship_to_start",
             "no_sponsorship_now_or_future");
+    private static final Set<String> GRADUATION_WINDOW_KINDS = Set.of("relative", "cohort", "date_range");
+    private static final Set<String> DEGREE_LEVELS = Set.of("associate", "bachelor", "master", "doctorate");
     private static final Set<String> PRIORITIES = Set.of("must_have", "nice_to_have");
 
     private JobFieldValidator() {}
@@ -71,6 +75,27 @@ final class JobFieldValidator {
         if (min != null && max != null && min > max) {
             errors.add(new FieldError("fields.salaryMaxHkdMonthly", "LESS_THAN_MIN"));
         }
+        if (request.languageRequirements().isDefined() && request.languageRequirements().value() != null) {
+            validateLanguageRequirements(request.languageRequirements().value(), errors);
+        }
+        if (request.workRightsRestrictions().isDefined() && request.workRightsRestrictions().value() != null) {
+            validateWorkRights(request.workRightsRestrictions().value(), errors);
+        }
+        if (request.graduationConditions().isDefined() && request.graduationConditions().value() != null) {
+            validateGraduationConditions(request.graduationConditions().value(), errors);
+        }
+        if (request.experienceCaps().isDefined() && request.experienceCaps().value() != null) {
+            validateExperienceCaps(request.experienceCaps().value(), errors);
+        }
+        if (request.requirements().isDefined() && request.requirements().value() != null) {
+            for (int i = 0; i < request.requirements().value().size(); i++) {
+                var r = request.requirements().value().get(i);
+                if (r.text() == null || r.text().isBlank()) {
+                    errors.add(new FieldError("requirements[" + i + "].text", "BLANK"));
+                }
+                checkEnum("requirements[" + i + "].priority", r.priority(), PRIORITIES, errors);
+            }
+        }
         failIfAny(errors);
     }
 
@@ -95,19 +120,16 @@ final class JobFieldValidator {
 
     private static void validateListsOnCreate(CreateJobRequest request, List<FieldError> errors) {
         if (request.languageRequirements() != null) {
-            for (int i = 0; i < request.languageRequirements().size(); i++) {
-                var r = request.languageRequirements().get(i);
-                if (r.language() == null || r.language().isBlank()) {
-                    errors.add(new FieldError("languageRequirements[" + i + "].language", "BLANK"));
-                }
-                checkEnum("languageRequirements[" + i + "].level", r.level(), LANGUAGE_LEVELS, errors);
-            }
+            validateLanguageRequirements(request.languageRequirements(), errors);
         }
         if (request.workRightsRestrictions() != null) {
-            for (int i = 0; i < request.workRightsRestrictions().size(); i++) {
-                var r = request.workRightsRestrictions().get(i);
-                checkEnum("workRightsRestrictions[" + i + "].kind", r.kind(), WORK_RIGHTS_KINDS, errors);
-            }
+            validateWorkRights(request.workRightsRestrictions(), errors);
+        }
+        if (request.graduationConditions() != null) {
+            validateGraduationConditions(request.graduationConditions(), errors);
+        }
+        if (request.experienceCaps() != null) {
+            validateExperienceCaps(request.experienceCaps(), errors);
         }
         if (request.requirements() != null) {
             for (int i = 0; i < request.requirements().size(); i++) {
@@ -117,6 +139,96 @@ final class JobFieldValidator {
                 }
                 checkEnum("requirements[" + i + "].priority", r.priority(), PRIORITIES, errors);
             }
+        }
+    }
+
+    private static void validateLanguageRequirements(
+            List<CreateJobRequest.LanguageRequirementInput> list, List<FieldError> errors) {
+        for (int i = 0; i < list.size(); i++) {
+            var r = list.get(i);
+            if (r.language() == null || r.language().isBlank()) {
+                errors.add(new FieldError("languageRequirements[" + i + "].language", "BLANK"));
+            }
+            checkEnum("languageRequirements[" + i + "].level", r.level(), LANGUAGE_LEVELS, errors);
+        }
+    }
+
+    private static void validateWorkRights(
+            List<CreateJobRequest.WorkRightsRestrictionInput> list, List<FieldError> errors) {
+        for (int i = 0; i < list.size(); i++) {
+            var r = list.get(i);
+            String prefix = "workRightsRestrictions[" + i + "]";
+            if (r.kind() == null || r.kind().isBlank()) {
+                errors.add(new FieldError(prefix + ".kind", "REQUIRED"));
+            } else {
+                checkEnum(prefix + ".kind", r.kind(), WORK_RIGHTS_KINDS, errors);
+            }
+        }
+    }
+
+    private static void validateGraduationConditions(
+            List<CreateJobRequest.GraduationConditionInput> list, List<FieldError> errors) {
+        for (int i = 0; i < list.size(); i++) {
+            var r = list.get(i);
+            String prefix = "graduationConditions[" + i + "]";
+            if (r.acceptsExpected() == null) {
+                errors.add(new FieldError(prefix + ".acceptsExpected", "REQUIRED"));
+            }
+            if (r.windowKind() == null || r.windowKind().isBlank()) {
+                errors.add(new FieldError(prefix + ".windowKind", "REQUIRED"));
+            } else {
+                checkEnum(prefix + ".windowKind", r.windowKind(), GRADUATION_WINDOW_KINDS, errors);
+            }
+            checkEnum(prefix + ".degreeLevel", r.degreeLevel(), DEGREE_LEVELS, errors);
+            parseIsoDate(prefix + ".referenceDate", r.referenceDate(), errors);
+            LocalDate from = parseIsoDate(prefix + ".dateFrom", r.dateFrom(), errors);
+            LocalDate to = parseIsoDate(prefix + ".dateTo", r.dateTo(), errors);
+
+            if ("relative".equals(r.windowKind())) {
+                if (r.relativeMonths() == null) {
+                    errors.add(new FieldError(prefix + ".relativeMonths", "REQUIRED"));
+                } else if (r.relativeMonths() < 0) {
+                    errors.add(new FieldError(prefix + ".relativeMonths", "NEGATIVE"));
+                }
+            } else if ("cohort".equals(r.windowKind())) {
+                if (r.cohortYear() == null) {
+                    errors.add(new FieldError(prefix + ".cohortYear", "REQUIRED"));
+                } else if (r.cohortYear() < 1900 || r.cohortYear() > 2100) {
+                    errors.add(new FieldError(prefix + ".cohortYear", "INVALID_YEAR"));
+                }
+            } else if ("date_range".equals(r.windowKind())) {
+                if (r.dateFrom() == null && r.dateTo() == null) {
+                    errors.add(new FieldError(prefix + ".dateFrom", "REQUIRED"));
+                }
+                if (from != null && to != null && from.isAfter(to)) {
+                    errors.add(new FieldError(prefix + ".dateTo", "INVALID_RANGE"));
+                }
+            }
+        }
+    }
+
+    private static void validateExperienceCaps(
+            List<CreateJobRequest.ExperienceCapInput> list, List<FieldError> errors) {
+        for (int i = 0; i < list.size(); i++) {
+            var r = list.get(i);
+            String prefix = "experienceCaps[" + i + "]";
+            if (r.maxMonths() == null) {
+                errors.add(new FieldError(prefix + ".maxMonths", "REQUIRED"));
+            } else if (r.maxMonths() < 0) {
+                errors.add(new FieldError(prefix + ".maxMonths", "NEGATIVE"));
+            }
+        }
+    }
+
+    private static LocalDate parseIsoDate(String field, String value, List<FieldError> errors) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException ex) {
+            errors.add(new FieldError(field, "INVALID_DATE"));
+            return null;
         }
     }
 

@@ -1,6 +1,8 @@
 package com.nextora.workspace.job;
 
+import com.nextora.workspace.common.api.FieldError;
 import com.nextora.workspace.common.api.JsonOptional;
+import com.nextora.workspace.common.api.ValidationFailure;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -25,8 +27,11 @@ final class PatchJobRequestReader {
         JsonNode root = mapper.readTree(body);
         JsonOptional<PatchJobFields> fields = readFields(root.get("fields"));
         JsonOptional<List<CreateJobRequest.LanguageRequirementInput>> langs = readLanguageReqs(root.get("languageRequirements"));
+        JsonOptional<List<CreateJobRequest.WorkRightsRestrictionInput>> workRights = readWorkRights(root.get("workRightsRestrictions"));
+        JsonOptional<List<CreateJobRequest.GraduationConditionInput>> gradConditions = readGraduationConditions(root.get("graduationConditions"));
+        JsonOptional<List<CreateJobRequest.ExperienceCapInput>> expCaps = readExperienceCaps(root.get("experienceCaps"));
         JsonOptional<List<PatchJobRequest.PatchJobRequirementInput>> reqs = readRequirements(root.get("requirements"));
-        return new PatchJobRequest(fields, langs, JsonOptional.absent(), JsonOptional.absent(), JsonOptional.absent(), reqs);
+        return new PatchJobRequest(fields, langs, workRights, gradConditions, expCaps, reqs);
     }
 
     private static JsonOptional<PatchJobFields> readFields(JsonNode node) {
@@ -112,5 +117,103 @@ final class PatchJobRequestReader {
             return null;
         }
         return n.asString();
+    }
+
+    private static Integer intOrNull(JsonNode item, String name, String fieldPath) {
+        JsonNode n = item.get(name);
+        if (n == null || n.isNull()) {
+            return null;
+        }
+        if (!n.isIntegralNumber()) {
+            throw new ValidationFailure(List.of(new FieldError(fieldPath, "INVALID_TYPE")));
+        }
+        return n.asInt();
+    }
+
+    private static Boolean boolOrNull(JsonNode item, String name, String fieldPath) {
+        JsonNode n = item.get(name);
+        if (n == null || n.isNull()) {
+            return null;
+        }
+        if (!n.isBoolean()) {
+            throw new ValidationFailure(List.of(new FieldError(fieldPath, "INVALID_TYPE")));
+        }
+        return n.asBoolean();
+    }
+
+    private static void requireArrayAndObjects(JsonNode node, String field) {
+        if (!node.isArray()) {
+            throw new ValidationFailure(List.of(new FieldError(field, "INVALID_TYPE")));
+        }
+        for (int i = 0; i < node.size(); i++) {
+            if (!node.get(i).isObject()) {
+                throw new ValidationFailure(List.of(new FieldError(field + "[" + i + "]", "INVALID_TYPE")));
+            }
+        }
+    }
+
+    private static JsonOptional<List<CreateJobRequest.WorkRightsRestrictionInput>> readWorkRights(JsonNode node) {
+        if (node == null || node.isMissingNode()) {
+            return JsonOptional.absent();
+        }
+        if (node.isNull()) {
+            return JsonOptional.ofNull();
+        }
+        requireArrayAndObjects(node, "workRightsRestrictions");
+        List<CreateJobRequest.WorkRightsRestrictionInput> list = new ArrayList<>();
+        for (JsonNode item : node) {
+            list.add(new CreateJobRequest.WorkRightsRestrictionInput(
+                    textOrNull(item, "kind"),
+                    textOrNull(item, "timing"),
+                    textOrNull(item, "quotedSentence")));
+        }
+        return JsonOptional.of(list);
+    }
+
+    private static JsonOptional<List<CreateJobRequest.GraduationConditionInput>> readGraduationConditions(JsonNode node) {
+        if (node == null || node.isMissingNode()) {
+            return JsonOptional.absent();
+        }
+        if (node.isNull()) {
+            return JsonOptional.ofNull();
+        }
+        requireArrayAndObjects(node, "graduationConditions");
+        List<CreateJobRequest.GraduationConditionInput> list = new ArrayList<>();
+        for (int i = 0; i < node.size(); i++) {
+            JsonNode item = node.get(i);
+            String prefix = "graduationConditions[" + i + "]";
+            list.add(new CreateJobRequest.GraduationConditionInput(
+                    boolOrNull(item, "acceptsExpected", prefix + ".acceptsExpected"),
+                    textOrNull(item, "windowKind"),
+                    intOrNull(item, "relativeMonths", prefix + ".relativeMonths"),
+                    intOrNull(item, "cohortYear", prefix + ".cohortYear"),
+                    textOrNull(item, "dateFrom"),
+                    textOrNull(item, "dateTo"),
+                    textOrNull(item, "degreeLevel"),
+                    textOrNull(item, "referenceDate"),
+                    textOrNull(item, "referenceEvent"),
+                    textOrNull(item, "quotedSentence")));
+        }
+        return JsonOptional.of(list);
+    }
+
+    private static JsonOptional<List<CreateJobRequest.ExperienceCapInput>> readExperienceCaps(JsonNode node) {
+        if (node == null || node.isMissingNode()) {
+            return JsonOptional.absent();
+        }
+        if (node.isNull()) {
+            return JsonOptional.ofNull();
+        }
+        requireArrayAndObjects(node, "experienceCaps");
+        List<CreateJobRequest.ExperienceCapInput> list = new ArrayList<>();
+        for (int i = 0; i < node.size(); i++) {
+            JsonNode item = node.get(i);
+            String prefix = "experienceCaps[" + i + "]";
+            list.add(new CreateJobRequest.ExperienceCapInput(
+                    intOrNull(item, "maxMonths", prefix + ".maxMonths"),
+                    textOrNull(item, "scope"),
+                    textOrNull(item, "quotedSentence")));
+        }
+        return JsonOptional.of(list);
     }
 }

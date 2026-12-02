@@ -34,13 +34,13 @@ paths:
       operationId: listJobs
       responses:
         '200':
-          description: Job summaries
+          description: Job summaries with live eligibility summaries
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/JobSummary'
+                  $ref: '#/components/schemas/JobListEntry'
         default:
           $ref: '#/components/responses/Problem'
     post:
@@ -150,6 +150,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs/{id}/match:
+    get:
+      operationId: getJobMatch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Live advisory eligibility and preference match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchView'
         default:
           $ref: '#/components/responses/Problem'
   /applications:
@@ -542,15 +561,15 @@ components:
             workRightsRestrictions:
               type: array
               items:
-                type: object
+                $ref: '#/components/schemas/WorkRightsRestriction'
             graduationConditions:
               type: array
               items:
-                type: object
+                $ref: '#/components/schemas/GraduationCondition'
             experienceCaps:
               type: array
               items:
-                type: object
+                $ref: '#/components/schemas/ExperienceCap'
             requirements:
               type: array
               items:
@@ -615,19 +634,19 @@ components:
         languageRequirements:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/LanguageRequirementInput'
         workRightsRestrictions:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/WorkRightsRestrictionInput'
         graduationConditions:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/GraduationConditionInput'
         experienceCaps:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/ExperienceCapInput'
         requirements:
           type: array
           items:
@@ -681,17 +700,17 @@ components:
           type: array
           nullable: true
           items:
-            type: object
+            $ref: '#/components/schemas/WorkRightsRestrictionInput'
         graduationConditions:
           type: array
           nullable: true
           items:
-            type: object
+            $ref: '#/components/schemas/GraduationConditionInput'
         experienceCaps:
           type: array
           nullable: true
           items:
-            type: object
+            $ref: '#/components/schemas/ExperienceCapInput'
         requirements:
           type: array
           nullable: true
@@ -726,6 +745,259 @@ components:
         quotedSentence:
           type: string
           nullable: true
+    WorkRightsRestrictionInput:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - permanent_residency
+            - work_permission
+            - sponsorship_to_start
+            - no_sponsorship_now_or_future
+        timing:
+          type: string
+          nullable: true
+        quotedSentence:
+          type: string
+          nullable: true
+    WorkRightsRestriction:
+      allOf:
+        - $ref: '#/components/schemas/WorkRightsRestrictionInput'
+        - type: object
+          required:
+            - id
+            - origin
+          properties:
+            id:
+              type: string
+              format: uuid
+            origin:
+              type: string
+    GraduationConditionInput:
+      type: object
+      required:
+        - acceptsExpected
+        - windowKind
+      properties:
+        acceptsExpected:
+          type: boolean
+        windowKind:
+          type: string
+          enum:
+            - relative
+            - cohort
+            - date_range
+        relativeMonths:
+          type: integer
+          nullable: true
+        cohortYear:
+          type: integer
+          nullable: true
+        dateFrom:
+          type: string
+          format: date
+          nullable: true
+        dateTo:
+          type: string
+          format: date
+          nullable: true
+        degreeLevel:
+          type: string
+          nullable: true
+          enum:
+            - associate
+            - bachelor
+            - master
+            - doctorate
+        referenceDate:
+          type: string
+          format: date
+          nullable: true
+        referenceEvent:
+          type: string
+          nullable: true
+        quotedSentence:
+          type: string
+          nullable: true
+    GraduationCondition:
+      allOf:
+        - $ref: '#/components/schemas/GraduationConditionInput'
+        - type: object
+          required:
+            - id
+            - origin
+          properties:
+            id:
+              type: string
+              format: uuid
+            origin:
+              type: string
+    ExperienceCapInput:
+      type: object
+      required:
+        - maxMonths
+      properties:
+        maxMonths:
+          type: integer
+          minimum: 0
+        scope:
+          type: string
+          nullable: true
+        quotedSentence:
+          type: string
+          nullable: true
+    ExperienceCap:
+      allOf:
+        - $ref: '#/components/schemas/ExperienceCapInput'
+        - type: object
+          required:
+            - id
+            - origin
+          properties:
+            id:
+              type: string
+              format: uuid
+            origin:
+              type: string
+    EligibilitySummary:
+      type: object
+      required:
+        - conflictCount
+        - unknownCount
+        - rulesVersion
+        - assessmentDate
+      properties:
+        conflictCount:
+          type: integer
+        unknownCount:
+          type: integer
+        rulesVersion:
+          type: string
+        assessmentDate:
+          type: string
+          format: date
+    JobListEntry:
+      allOf:
+        - $ref: '#/components/schemas/JobSummary'
+        - type: object
+          required:
+            - eligibilitySummary
+          properties:
+            eligibilitySummary:
+              $ref: '#/components/schemas/EligibilitySummary'
+    MatchView:
+      type: object
+      required:
+        - jobId
+        - rulesVersion
+        - assessedAt
+        - assessmentDate
+        - eligibility
+        - preferences
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        rulesVersion:
+          type: string
+        assessedAt:
+          type: string
+          format: date-time
+        assessmentDate:
+          type: string
+          format: date
+        eligibility:
+          type: array
+          items:
+            $ref: '#/components/schemas/EligibilityCheck'
+        preferences:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreferenceComparison'
+    EligibilityCheck:
+      type: object
+      required:
+        - dimension
+        - status
+        - reasonCode
+      properties:
+        dimension:
+          type: string
+          enum:
+            - work_rights
+            - language
+            - graduation
+            - experience_cap
+        status:
+          type: string
+          enum:
+            - pass
+            - fail
+            - unknown
+        reasonCode:
+          type: string
+        profileField:
+          type: string
+        conditionId:
+          type: string
+          format: uuid
+        sourceOrigin:
+          type: string
+          enum:
+            - manual
+            - user_edited
+            - extracted
+        quoteStatus:
+          type: string
+          enum:
+            - verified
+            - unverified
+            - none
+            - not_applicable
+        basis:
+          type: string
+          enum:
+            - job_date
+            - job_event
+            - assessment_date
+            - unresolved_event
+        referenceDate:
+          type: string
+          format: date
+        referenceEvent:
+          type: string
+        jobValue: {}
+        profileValue: {}
+    PreferenceComparison:
+      type: object
+      required:
+        - dimension
+        - status
+        - reasonCode
+      properties:
+        dimension:
+          type: string
+          enum:
+            - district
+            - work_mode
+            - salary
+            - employment_type
+            - desired_level
+        status:
+          type: string
+          enum:
+            - match
+            - mismatch
+            - unknown
+        reasonCode:
+          type: string
+        profileField:
+          type: string
+        jobValue: {}
+        profileValue: {}
     PatchJobFields:
       type: object
       properties:

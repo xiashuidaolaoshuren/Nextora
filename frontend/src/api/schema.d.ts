@@ -84,6 +84,22 @@ export interface paths {
         patch: operations["patchJob"];
         trace?: never;
     };
+    "/jobs/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getJobMatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications": {
         parameters: {
             query?: never;
@@ -273,9 +289,9 @@ export interface components {
             requirementsRevision?: number;
             sanitizations?: components["schemas"]["SanitizationNotice"][];
             languageRequirements?: components["schemas"]["LanguageRequirement"][];
-            workRightsRestrictions?: Record<string, never>[];
-            graduationConditions?: Record<string, never>[];
-            experienceCaps?: Record<string, never>[];
+            workRightsRestrictions?: components["schemas"]["WorkRightsRestriction"][];
+            graduationConditions?: components["schemas"]["GraduationCondition"][];
+            experienceCaps?: components["schemas"]["ExperienceCap"][];
             requirements?: components["schemas"]["JobRequirement"][];
         };
         SanitizationNotice: {
@@ -302,10 +318,10 @@ export interface components {
             rawText?: string;
             sourceUrl?: string;
             fields?: components["schemas"]["JobFields"];
-            languageRequirements?: Record<string, never>[];
-            workRightsRestrictions?: Record<string, never>[];
-            graduationConditions?: Record<string, never>[];
-            experienceCaps?: Record<string, never>[];
+            languageRequirements?: components["schemas"]["LanguageRequirementInput"][];
+            workRightsRestrictions?: components["schemas"]["WorkRightsRestrictionInput"][];
+            graduationConditions?: components["schemas"]["GraduationConditionInput"][];
+            experienceCaps?: components["schemas"]["ExperienceCapInput"][];
             requirements?: {
                 text: string;
                 priority: string;
@@ -329,9 +345,9 @@ export interface components {
         PatchJobRequest: {
             fields?: components["schemas"]["PatchJobFields"];
             languageRequirements?: components["schemas"]["LanguageRequirementInput"][] | null;
-            workRightsRestrictions?: Record<string, never>[] | null;
-            graduationConditions?: Record<string, never>[] | null;
-            experienceCaps?: Record<string, never>[] | null;
+            workRightsRestrictions?: components["schemas"]["WorkRightsRestrictionInput"][] | null;
+            graduationConditions?: components["schemas"]["GraduationConditionInput"][] | null;
+            experienceCaps?: components["schemas"]["ExperienceCapInput"][] | null;
             requirements?: {
                 /** Format: uuid */
                 id?: string;
@@ -344,6 +360,101 @@ export interface components {
             /** @enum {string|null} */
             level?: "basic" | "conversational" | "proficient" | "fluent" | null;
             quotedSentence?: string | null;
+        };
+        WorkRightsRestrictionInput: {
+            /** @enum {string} */
+            kind: "permanent_residency" | "work_permission" | "sponsorship_to_start" | "no_sponsorship_now_or_future";
+            timing?: string | null;
+            quotedSentence?: string | null;
+        };
+        WorkRightsRestriction: components["schemas"]["WorkRightsRestrictionInput"] & {
+            /** Format: uuid */
+            id: string;
+            origin: string;
+        };
+        GraduationConditionInput: {
+            acceptsExpected: boolean;
+            /** @enum {string} */
+            windowKind: "relative" | "cohort" | "date_range";
+            relativeMonths?: number | null;
+            cohortYear?: number | null;
+            /** Format: date */
+            dateFrom?: string | null;
+            /** Format: date */
+            dateTo?: string | null;
+            /** @enum {string|null} */
+            degreeLevel?: "associate" | "bachelor" | "master" | "doctorate" | null;
+            /** Format: date */
+            referenceDate?: string | null;
+            referenceEvent?: string | null;
+            quotedSentence?: string | null;
+        };
+        GraduationCondition: components["schemas"]["GraduationConditionInput"] & {
+            /** Format: uuid */
+            id: string;
+            origin: string;
+        };
+        ExperienceCapInput: {
+            maxMonths: number;
+            scope?: string | null;
+            quotedSentence?: string | null;
+        };
+        ExperienceCap: components["schemas"]["ExperienceCapInput"] & {
+            /** Format: uuid */
+            id: string;
+            origin: string;
+        };
+        EligibilitySummary: {
+            conflictCount: number;
+            unknownCount: number;
+            rulesVersion: string;
+            /** Format: date */
+            assessmentDate: string;
+        };
+        JobListEntry: components["schemas"]["JobSummary"] & {
+            eligibilitySummary: components["schemas"]["EligibilitySummary"];
+        };
+        MatchView: {
+            /** Format: uuid */
+            jobId: string;
+            rulesVersion: string;
+            /** Format: date-time */
+            assessedAt: string;
+            /** Format: date */
+            assessmentDate: string;
+            eligibility: components["schemas"]["EligibilityCheck"][];
+            preferences: components["schemas"]["PreferenceComparison"][];
+        };
+        EligibilityCheck: {
+            /** @enum {string} */
+            dimension: "work_rights" | "language" | "graduation" | "experience_cap";
+            /** @enum {string} */
+            status: "pass" | "fail" | "unknown";
+            reasonCode: string;
+            profileField?: string;
+            /** Format: uuid */
+            conditionId?: string;
+            /** @enum {string} */
+            sourceOrigin?: "manual" | "user_edited" | "extracted";
+            /** @enum {string} */
+            quoteStatus?: "verified" | "unverified" | "none" | "not_applicable";
+            /** @enum {string} */
+            basis?: "job_date" | "job_event" | "assessment_date" | "unresolved_event";
+            /** Format: date */
+            referenceDate?: string;
+            referenceEvent?: string;
+            jobValue?: unknown;
+            profileValue?: unknown;
+        };
+        PreferenceComparison: {
+            /** @enum {string} */
+            dimension: "district" | "work_mode" | "salary" | "employment_type" | "desired_level";
+            /** @enum {string} */
+            status: "match" | "mismatch" | "unknown";
+            reasonCode: string;
+            profileField?: string;
+            jobValue?: unknown;
+            profileValue?: unknown;
         };
         PatchJobFields: {
             title?: string | null;
@@ -603,13 +714,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Job summaries */
+            /** @description Job summaries with live eligibility summaries */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JobSummary"][];
+                    "application/json": components["schemas"]["JobListEntry"][];
                 };
             };
             default: components["responses"]["Problem"];
@@ -743,6 +854,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getJobMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live advisory eligibility and preference match */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchView"];
                 };
             };
             default: components["responses"]["Problem"];

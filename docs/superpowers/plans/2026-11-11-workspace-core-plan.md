@@ -178,7 +178,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T4-F — Application list, detail and history
 
-- [ ] **Do:** Deliver attempt creation and status/history interactions without assuming a fixed progression.
+- [x] **Do:** Deliver attempt creation and status/history interactions without assuming a fixed progression.
 - **Consumes:** T2 shell/client/catalog; T4-B Application, event and approval contracts.
 - **Produces:** Application list/detail routes, status-action UI and a submitted-CV mount point for T7-F.
 - **Acceptance:** Create distinct attempts for the same Job, see current corrected fields, filter and sort, and highlight overdue/upcoming deadlines without notifications. Show actual previous/new status, time and note; direct moves and correction events are visible. Applied requires explicit confirmation. A stale action refreshes the current view and requires deliberate resubmission; an acknowledged retry is not a second event. Show unknown submitted CV until one is pinned in Slice 3.
@@ -206,7 +206,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T6-B — Deterministic Eligibility and Preference Match API
 
-- [ ] **Do:** Evaluate and expose versioned rule results, separate Preference Match and Job-list summaries.
+- [x] **Do:** Evaluate and expose versioned rule results, separate Preference Match and Job-list summaries.
 - **Consumes:** T3-B original Job and typed conditions, T5-B Profile snapshot, initial rules above.
 - **Produces:** `MatchService.get(jobId)`, `ConditionRecognizer`, coded reasons, comparison values, source and reference date/basis, plus deterministic Job-list summaries. T10-B feeds verified extracted conditions into the same recognizer; T11-B adds fit to `MatchView`.
 - **Acceptance:** Cover the positive cases and near misses in the rule table: restricted permission, future sponsorship, missing/incomparable language, newer master's vs older bachelor's with or without required level, allowed or forbidden expected dates, unknown event date, HK midnight, month-only straddling, inclusive cap and incomparable scope. Job or Profile edits and date rollover update local results without provider I/O. Preference comparisons and all advisory results leave tracker actions available.
@@ -219,7 +219,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T5-F — Candidate Profile forms and situation statements
 
-- [ ] **Do:** Render optional HK work facts, education, experience, languages and preferences as separate editable sections.
+- [x] **Do:** Render optional HK work facts, education, experience, languages and preferences as separate editable sections.
 - **Consumes:** T5-B Profile and statement contracts; T2 catalog and shell.
 - **Produces:** Profile route, cataloged whole-message situation statements and reusable fact inputs for in-place answers on a Job.
 - **Acceptance:** Not sure clears a fact, blank differs from zero, and residency cannot silently fill the other work facts. Each shortcut's wording matches the server truth table; an unstated fact is prompted for rather than inferred. Visa, expiry and restriction notes are visibly outside Eligibility; expected and completed are distinct. The workspace remains usable with an incomplete Profile.

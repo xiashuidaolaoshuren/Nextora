@@ -32,6 +32,10 @@ public class JobService {
         return repository.listSummaries(currentUser.userId());
     }
 
+    public List<JobAssessmentSnapshot> listAssessmentSnapshots() {
+        return repository.listAssessmentSnapshots(currentUser.userId());
+    }
+
     public Optional<JobSummary> summary(UUID jobId) {
         if (jobId == null) {
             return Optional.empty();
@@ -78,6 +82,9 @@ public class JobService {
                     fields,
                     origins);
             repository.insertLanguageBatch(userId, jobId, request.languageRequirements());
+            repository.insertWorkRightsBatch(userId, jobId, request.workRightsRestrictions());
+            repository.insertGraduationBatch(userId, jobId, request.graduationConditions());
+            repository.insertExperienceCapBatch(userId, jobId, request.experienceCaps());
             repository.insertRequirementsBatch(userId, jobId, request.requirements());
             Job job = repository.findFull(userId, jobId).orElseThrow();
             return new CreateJobResult(job, dupes);
@@ -108,6 +115,24 @@ public class JobService {
                 repository.deleteLanguageRequirements(userId, jobId);
                 if (request.languageRequirements().value() != null) {
                     repository.insertLanguageBatch(userId, jobId, request.languageRequirements().value());
+                }
+            }
+            if (request.workRightsRestrictions().isDefined()) {
+                repository.deleteWorkRightsRestrictions(userId, jobId);
+                if (request.workRightsRestrictions().value() != null) {
+                    repository.insertWorkRightsBatch(userId, jobId, request.workRightsRestrictions().value());
+                }
+            }
+            if (request.graduationConditions().isDefined()) {
+                repository.deleteGraduationConditions(userId, jobId);
+                if (request.graduationConditions().value() != null) {
+                    repository.insertGraduationBatch(userId, jobId, request.graduationConditions().value());
+                }
+            }
+            if (request.experienceCaps().isDefined()) {
+                repository.deleteExperienceCaps(userId, jobId);
+                if (request.experienceCaps().value() != null) {
+                    repository.insertExperienceCapBatch(userId, jobId, request.experienceCaps().value());
                 }
             }
             int updated = repository.updateScalarsAndOrigins(
