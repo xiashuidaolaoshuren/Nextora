@@ -215,6 +215,147 @@ describe('JobDetailPage experience answer', () => {
   })
 })
 
+describe('JobDetailPage eligibility values', () => {
+  const CONDITION_ID = '77777777-7777-4777-8777-777777777777'
+
+  // Renders one Eligibility row from the server and returns its list item.
+  async function renderRow(row: Record<string, unknown>, jobOverrides: Record<string, unknown> = {}) {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line', ...jobOverrides }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: { ...matchBody, eligibility: [row] } }))
+    api.on('GET', '/profile', () => ({ body: { ...emptyProfile } }))
+    renderJob()
+    await screen.findByText('Advisory. Not legal advice or a hiring decision.')
+    const eligibility = screen.getByRole('region', { name: 'Eligibility' })
+    return within(eligibility).getAllByRole('listitem')[0]
+  }
+
+  it('shows the Candidate language level a language check used', async () => {
+    const item = await renderRow({
+      dimension: 'language',
+      status: 'fail',
+      reasonCode: 'LANGUAGE_LEVEL_BELOW_REQUIRED',
+      profileField: 'languages',
+      jobValue: { language: 'english', level: 'fluent' },
+      profileValue: { language: 'english', level: 'proficient' },
+    })
+    expect(within(item).getByText('Proficient')).toBeInTheDocument()
+    expect(within(item).queryByText('Not something your profile covers')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [0, 'None'],
+    [27, '2 years 3 months'],
+    [12, '1 year'],
+    [5, '5 months'],
+  ])('shows %i months of experience as "%s"', async (months, text) => {
+    const item = await renderRow({
+      dimension: 'experience_cap',
+      status: 'pass',
+      reasonCode: 'ELIGIBILITY_MET',
+      profileField: 'fullTimeExperienceMonths',
+      jobValue: 36,
+      profileValue: months,
+    })
+    expect(within(item).getByText(text)).toBeInTheDocument()
+  })
+
+  it.each([
+    [{ degreeLevel: 'bachelor', status: 'completed', year: 2025, month: 6 }, "Bachelor's, completed June 2025"],
+    [{ degreeLevel: 'master', status: 'expected', year: 2027, month: 6, day: 15 }, "Master's, expected 15 June 2027"],
+  ])('shows the degree a graduation check used', async (profileValue, text) => {
+    const item = await renderRow({
+      dimension: 'graduation',
+      status: 'pass',
+      reasonCode: 'ELIGIBILITY_MET',
+      profileField: 'graduationDates',
+      basis: 'assessment_date',
+      referenceDate: '2026-11-20',
+      jobValue: 'relative',
+      profileValue,
+    })
+    expect(within(item).getByText(text)).toBeInTheDocument()
+  })
+
+  it('names each language row with the language as the Job wrote it', async () => {
+    const englishId = '55555555-5555-4555-8555-555555555555'
+    const cantoneseId = '66666666-6666-4666-8666-666666666666'
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({
+      body: job({
+        rawText: 'Line',
+        languageRequirements: [
+          { id: englishId, origin: 'manual', language: 'English', level: 'fluent', quotedSentence: 'Fluent in English.' },
+          { id: cantoneseId, origin: 'manual', language: 'Cantonese', level: 'fluent', quotedSentence: 'Fluent Cantonese.' },
+        ],
+      }),
+    }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({
+      body: {
+        ...matchBody,
+        eligibility: [
+          { dimension: 'language', status: 'pass', reasonCode: 'ELIGIBILITY_MET', profileField: 'languages', conditionId: englishId },
+          { dimension: 'language', status: 'pass', reasonCode: 'ELIGIBILITY_MET', profileField: 'languages', conditionId: cantoneseId },
+        ],
+      },
+    }))
+    api.on('GET', '/profile', () => ({ body: { ...emptyProfile } }))
+    renderJob()
+    await screen.findByText('Advisory. Not legal advice or a hiring decision.')
+    const eligibility = screen.getByRole('region', { name: 'Eligibility' })
+    expect(within(eligibility).getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
+      'Language · English',
+      'Language · Cantonese',
+    ])
+  })
+
+  it.each([
+    [
+      'language',
+      { languageRequirements: [{ id: CONDITION_ID, origin: 'manual', language: 'English', level: 'fluent' }] },
+      'English, Fluent',
+    ],
+    [
+      'experience_cap',
+      { experienceCaps: [{ id: CONDITION_ID, origin: 'manual', maxMonths: 24, scope: 'total_full_time' }] },
+      'At most 2 years of full-time experience',
+    ],
+    [
+      'graduation',
+      { graduationConditions: [{ id: CONDITION_ID, origin: 'manual', acceptsExpected: false, windowKind: 'relative', relativeMonths: 24 }] },
+      'Graduated within the last 24 months',
+    ],
+    [
+      'graduation',
+      { graduationConditions: [{ id: CONDITION_ID, origin: 'manual', acceptsExpected: false, windowKind: 'cohort', cohortYear: 2026 }] },
+      '2026 graduates',
+    ],
+    [
+      'work_rights',
+      { workRightsRestrictions: [{ id: CONDITION_ID, origin: 'manual', kind: 'permanent_residency', timing: 'current' }] },
+      'Hong Kong permanent residency',
+    ],
+  ])('describes a %s condition entered without a quote', async (dimension, conditions, text) => {
+    const item = await renderRow(
+      { dimension, status: 'unknown', reasonCode: 'PROFILE_FACT_MISSING', conditionId: CONDITION_ID },
+      conditions,
+    )
+    expect(within(item).getByText(text)).toBeInTheDocument()
+    expect(within(item).queryByText('Not stated in this job')).not.toBeInTheDocument()
+  })
+
+  it('treats a degree value it cannot read as not covered', async () => {
+    const item = await renderRow({
+      dimension: 'graduation',
+      status: 'pass',
+      reasonCode: 'ELIGIBILITY_MET',
+      profileField: 'graduationDates',
+      profileValue: { degreeLevel: 'diploma', status: 'completed', year: 2025, month: 6 },
+    })
+    expect(within(item).getByText('Not something your profile covers')).toBeInTheDocument()
+  })
+})
+
 describe('JobDetailPage assessment panels', () => {
   it('shows advisory Eligibility and separate Preferences cards beside the Job', async () => {
     const api = installMockApi()

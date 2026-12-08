@@ -8,12 +8,64 @@ type Job = components['schemas']['Job']
 
 export type EligibilityState = 'pass' | 'conflict' | 'unknown'
 
-export type JobSays = { kind: 'quote'; text: string } | { kind: 'notStated' }
+export type JobSays =
+  | { kind: 'quote'; text: string }
+  | { kind: 'condition'; condition: ConditionSummary }
+  | { kind: 'notStated' }
+
+export type WorkRightsKind = 'permanent_residency' | 'work_permission' | 'sponsorship_to_start' | 'no_sponsorship_now_or_future'
+
+// A stated Job condition without a quote, described from its saved fields only. Never from the original text.
+export type ConditionSummary =
+  | { family: 'language'; language: string; level?: LanguageLevel }
+  | { family: 'experience'; maxMonths: number }
+  | { family: 'graduationRelative'; months: number }
+  | { family: 'graduationCohort'; year: number }
+  | { family: 'graduationRange'; from?: string; to?: string }
+  | { family: 'workRights'; kind: WorkRightsKind }
+  | { family: 'other' }
 
 export type ProfileSays =
   | { kind: 'workPermission'; value: string }
   | { kind: 'boolean'; value: boolean }
+  | { kind: 'languageLevel'; level: LanguageLevel }
+  | { kind: 'months'; months: number }
+  | { kind: 'graduation'; degreeLevel: DegreeLevel; status: 'completed' | 'expected'; year: number; month: number; day?: number }
   | { kind: 'none' }
+
+export type DegreeLevel = 'associate' | 'bachelor' | 'master' | 'doctorate'
+const DEGREE_LEVELS = new Set<string>(['associate', 'bachelor', 'master', 'doctorate'])
+
+// A degree the server used for a graduation check. Any field it cannot read makes the whole value unreadable.
+function graduationOf(value: unknown): ProfileSays | null {
+  if (typeof value !== 'object' || value === null) {
+    return null
+  }
+  const { degreeLevel, status, year, month, day } = value as Record<string, unknown>
+  if (typeof degreeLevel !== 'string' || !DEGREE_LEVELS.has(degreeLevel)) {
+    return null
+  }
+  if (status !== 'completed' && status !== 'expected') {
+    return null
+  }
+  if (!Number.isInteger(year) || !Number.isInteger(month) || (month as number) < 1 || (month as number) > 12) {
+    return null
+  }
+  if (day != null && (!Number.isInteger(day) || (day as number) < 1 || (day as number) > 31)) {
+    return null
+  }
+  return {
+    kind: 'graduation',
+    degreeLevel: degreeLevel as DegreeLevel,
+    status,
+    year: year as number,
+    month: month as number,
+    ...(day != null ? { day: day as number } : {}),
+  }
+}
+
+export type LanguageLevel = 'none' | 'basic' | 'conversational' | 'proficient' | 'fluent'
+const LANGUAGE_LEVELS = new Set<string>(['none', 'basic', 'conversational', 'proficient', 'fluent'])
 
 export type ReferenceVm =
   | { kind: 'assessmentDate'; date: string }
@@ -42,6 +94,8 @@ export interface EligibilityRowVm {
   // Stable identity: one Job condition, or the dimension's "not stated" placeholder.
   key: string
   dimension: EligibilityCheck['dimension']
+  // What the row is about within its dimension, as the Job wrote it (for example the language).
+  subject?: string
   state: EligibilityState
   reasonId: MessageId
   jobSays: JobSays
@@ -106,6 +160,18 @@ function profileSaysOf(check: EligibilityCheck): ProfileSays {
   ) {
     return { kind: 'boolean', value }
   }
+  if (check.profileField === 'languages' && typeof value === 'object' && value !== null) {
+    const level = (value as { level?: unknown }).level
+    if (typeof level === 'string' && LANGUAGE_LEVELS.has(level)) {
+      return { kind: 'languageLevel', level: level as LanguageLevel }
+    }
+  }
+  if (check.profileField === 'fullTimeExperienceMonths' && Number.isInteger(value) && (value as number) >= 0) {
+    return { kind: 'months', months: value as number }
+  }
+  if (check.profileField === 'graduationDates') {
+    return graduationOf(value) ?? { kind: 'none' }
+  }
   return { kind: 'none' }
 }
 
@@ -132,8 +198,35 @@ function preferenceStateOf(status: string): PreferenceState {
 }
 
 // Reason codes the UI has copy for. Anything else falls back to the generic message.
+// Each key is written out in full so the catalog check can see it is used.
 const REASON_IDS = {
+  ELIGIBILITY_MET: 'match.reason.ELIGIBILITY_MET',
+  JOB_CONDITION_NOT_STATED: 'match.reason.JOB_CONDITION_NOT_STATED',
+  PROFILE_FACT_MISSING: 'match.reason.PROFILE_FACT_MISSING',
+  UNSUPPORTED_CONDITION: 'match.reason.UNSUPPORTED_CONDITION',
+  UNSUPPORTED_CONDITION_TIMING: 'match.reason.UNSUPPORTED_CONDITION_TIMING',
+  JOB_CONDITION_INCOMPLETE: 'match.reason.JOB_CONDITION_INCOMPLETE',
+  PERMANENT_RESIDENCY_REQUIRED: 'match.reason.PERMANENT_RESIDENCY_REQUIRED',
   WORK_PERMISSION_REQUIRED: 'match.reason.WORK_PERMISSION_REQUIRED',
+  SPONSORSHIP_TO_START_REQUIRED: 'match.reason.SPONSORSHIP_TO_START_REQUIRED',
+  RESTRICTED_WORK_PERMISSION_UNESTABLISHED: 'match.reason.RESTRICTED_WORK_PERMISSION_UNESTABLISHED',
+  FUTURE_SPONSORSHIP_NOT_ASSESSED: 'match.reason.FUTURE_SPONSORSHIP_NOT_ASSESSED',
+  LANGUAGE_LEVEL_BELOW_REQUIRED: 'match.reason.LANGUAGE_LEVEL_BELOW_REQUIRED',
+  LANGUAGE_LEVEL_UNSPECIFIED: 'match.reason.LANGUAGE_LEVEL_UNSPECIFIED',
+  AMBIGUOUS_LANGUAGE: 'match.reason.AMBIGUOUS_LANGUAGE',
+  INCOMPARABLE_LANGUAGE_MODALITY: 'match.reason.INCOMPARABLE_LANGUAGE_MODALITY',
+  GRADUATION_OUTSIDE_WINDOW: 'match.reason.GRADUATION_OUTSIDE_WINDOW',
+  GRADUATION_PRECISION_STRADDLES_CUTOFF: 'match.reason.GRADUATION_PRECISION_STRADDLES_CUTOFF',
+  GRADUATION_PRECISION_AMBIGUOUS_ORDERING: 'match.reason.GRADUATION_PRECISION_AMBIGUOUS_ORDERING',
+  GRADUATION_REFERENCE_UNRESOLVED: 'match.reason.GRADUATION_REFERENCE_UNRESOLVED',
+  COMPLETED_GRADUATION_REQUIRED: 'match.reason.COMPLETED_GRADUATION_REQUIRED',
+  EXPERIENCE_EXCEEDS_CAP: 'match.reason.EXPERIENCE_EXCEEDS_CAP',
+  INCOMPARABLE_EXPERIENCE_SCOPE: 'match.reason.INCOMPARABLE_EXPERIENCE_SCOPE',
+  QUOTE_NOT_VERBATIM: 'match.reason.QUOTE_NOT_VERBATIM',
+  OPTIONAL_OR_INVITATION_CLAUSE: 'match.reason.OPTIONAL_OR_INVITATION_CLAUSE',
+  QUOTE_CONTRADICTS_CONDITION: 'match.reason.QUOTE_CONTRADICTS_CONDITION',
+  QUOTE_MISMATCHES_CONDITION: 'match.reason.QUOTE_MISMATCHES_CONDITION',
+  UNSUPPORTED_EXTRACTED_WINDOW: 'match.reason.UNSUPPORTED_EXTRACTED_WINDOW',
 } as const satisfies Record<string, MessageId>
 
 function reasonIdOf(code: string): MessageId {
@@ -167,11 +260,73 @@ function conditionListOf(check: EligibilityCheck, job: Job): QuotedCondition[] |
   }
 }
 
+// The language a row is about, exactly as the Job's condition states it. Only language rows have one.
+function subjectOf(check: EligibilityCheck, job: Job): string | undefined {
+  if (check.dimension !== 'language' || !check.conditionId) {
+    return undefined
+  }
+  const language = job.languageRequirements?.find((item) => item.id === check.conditionId)?.language
+  return language?.trim() ? language : undefined
+}
+
+const WORK_RIGHTS_KINDS = new Set<string>([
+  'permanent_residency',
+  'work_permission',
+  'sponsorship_to_start',
+  'no_sponsorship_now_or_future',
+])
+
+const isWholeNumber = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
+
+function summaryOf(check: EligibilityCheck, job: Job, id: string): ConditionSummary {
+  switch (check.dimension) {
+    case 'language': {
+      const cond = job.languageRequirements?.find((item) => item.id === id)
+      if (!cond?.language?.trim()) {
+        return { family: 'other' }
+      }
+      const level = cond.level && LANGUAGE_LEVELS.has(cond.level) ? (cond.level as LanguageLevel) : undefined
+      return { family: 'language', language: cond.language, ...(level ? { level } : {}) }
+    }
+    case 'experience_cap': {
+      const cond = job.experienceCaps?.find((item) => item.id === id)
+      return isWholeNumber(cond?.maxMonths) ? { family: 'experience', maxMonths: cond.maxMonths } : { family: 'other' }
+    }
+    case 'graduation': {
+      const cond = job.graduationConditions?.find((item) => item.id === id)
+      if (cond?.windowKind === 'relative' && isWholeNumber(cond.relativeMonths)) {
+        return { family: 'graduationRelative', months: cond.relativeMonths }
+      }
+      if (cond?.windowKind === 'cohort' && isWholeNumber(cond.cohortYear)) {
+        return { family: 'graduationCohort', year: cond.cohortYear }
+      }
+      if (cond?.windowKind === 'date_range' && (cond.dateFrom || cond.dateTo)) {
+        return {
+          family: 'graduationRange',
+          ...(cond.dateFrom ? { from: cond.dateFrom } : {}),
+          ...(cond.dateTo ? { to: cond.dateTo } : {}),
+        }
+      }
+      return { family: 'other' }
+    }
+    case 'work_rights': {
+      const kind = job.workRightsRestrictions?.find((item) => item.id === id)?.kind
+      return kind && WORK_RIGHTS_KINDS.has(kind) ? { family: 'workRights', kind: kind as WorkRightsKind } : { family: 'other' }
+    }
+    default:
+      return { family: 'other' }
+  }
+}
+
 function jobSaysOf(check: EligibilityCheck, job: Job): JobSays {
   if (check.conditionId) {
-    const quote = conditionListOf(check, job)?.find((item) => item.id === check.conditionId)?.quotedSentence
-    if (quote) {
-      return { kind: 'quote', text: quote }
+    const cond = conditionListOf(check, job)?.find((item) => item.id === check.conditionId)
+    if (cond?.quotedSentence) {
+      return { kind: 'quote', text: cond.quotedSentence }
+    }
+    // The condition exists but was entered without a quote: describe it, never call it not stated.
+    if (cond) {
+      return { kind: 'condition', condition: summaryOf(check, job, cond.id) }
     }
   }
   return { kind: 'notStated' }
@@ -189,6 +344,7 @@ export function toMatchVm(match: MatchView, job: Job): MatchVm {
     eligibility: match.eligibility.map((check) => ({
       key: check.conditionId ? `${check.dimension}:${check.conditionId}` : `${check.dimension}:not-stated`,
       dimension: check.dimension,
+      subject: subjectOf(check, job),
       state: stateOf(check.status),
       reasonId: reasonIdOf(check.reasonCode),
       jobSays: jobSaysOf(check, job),

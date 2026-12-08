@@ -2,11 +2,21 @@ import type { components } from '../../api/schema'
 import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { useQueryClient } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { type IntlShape, useIntl } from 'react-intl'
 import { formatDate } from '../common/dates'
 import { invalidateAssessments } from './assessmentQueries'
 import { InPlaceAnswer } from './InPlaceAnswer'
-import { type EligibilityRowVm, type MatchVm, type PreferenceRowVm, type ReferenceVm, toMatchVm } from './matchVm'
+import {
+  type ConditionSummary,
+  type DegreeLevel,
+  type EligibilityRowVm,
+  type LanguageLevel,
+  type MatchVm,
+  type PreferenceRowVm,
+  type ReferenceVm,
+  type WorkRightsKind,
+  toMatchVm,
+} from './matchVm'
 import { useHongKongRollover } from './useHongKongRollover'
 import { useMatch } from './useMatch'
 
@@ -98,13 +108,23 @@ export function AssessmentPanels({ job }: { job: Job }) {
 
 function EligibilityItem({ row }: { row: EligibilityRowVm }) {
   const t = useT()
+  const intl = useIntl()
   const state = STATE_IDS[row.state]
-  const jobSays = row.jobSays.kind === 'quote' ? `“${row.jobSays.text}”` : t('match.jobSays.notStated')
+  const jobSays =
+    row.jobSays.kind === 'quote'
+      ? `“${row.jobSays.text}”`
+      : row.jobSays.kind === 'condition'
+        ? conditionTextOf(row.jobSays.condition, t, intl)
+        : t('match.jobSays.notStated')
   return (
     <li className="elig-item">
       <div className="elig-top">
         <span className={`tag ${state.tag}`}>{t(state.id)}</span>
-        <h4>{t(DIMENSION_IDS[row.dimension])}</h4>
+        <h4>
+          {row.dimension === 'language' && row.subject
+            ? t('match.dimension.languageNamed', { language: row.subject })
+            : t(DIMENSION_IDS[row.dimension])}
+        </h4>
         <span className="muted small">{t(row.reasonId)}</span>
       </div>
       <div className="elig-grid">
@@ -114,7 +134,7 @@ function EligibilityItem({ row }: { row: EligibilityRowVm }) {
         </div>
         <div>
           <span className="mini-label">{t('match.profileSays.label')}</span>
-          <span className="profile-val">{profileTextOf(row, t)}</span>
+          <span className="profile-val">{profileTextOf(row, t, intl)}</span>
         </div>
       </div>
       {row.reference ? <ReferenceLine reference={row.reference} /> : null}
@@ -129,13 +149,84 @@ const WORK_PERMISSION_IDS = {
   yes_with_restrictions: 'match.profile.restricted',
 } as const satisfies Record<string, MessageId>
 
-function profileTextOf(row: EligibilityRowVm, t: (id: MessageId) => string): string {
+const LANGUAGE_LEVEL_IDS = {
+  none: 'profile.lang.level.none',
+  basic: 'profile.lang.level.basic',
+  conversational: 'profile.lang.level.conversational',
+  proficient: 'profile.lang.level.proficient',
+  fluent: 'profile.lang.level.fluent',
+} as const satisfies Record<LanguageLevel, MessageId>
+
+const WORK_RIGHTS_KIND_IDS = {
+  permanent_residency: 'match.condition.workRights.permanent_residency',
+  work_permission: 'match.condition.workRights.work_permission',
+  sponsorship_to_start: 'match.condition.workRights.sponsorship_to_start',
+  no_sponsorship_now_or_future: 'match.condition.workRights.no_sponsorship_now_or_future',
+} as const satisfies Record<WorkRightsKind, MessageId>
+
+// Describes a stated Job condition that has no quote, from its saved fields only.
+function conditionTextOf(condition: ConditionSummary, t: ReturnType<typeof useT>, intl: IntlShape): string {
+  switch (condition.family) {
+    case 'language':
+      return condition.level
+        ? t('match.condition.languageLevel', { language: condition.language, level: t(LANGUAGE_LEVEL_IDS[condition.level]) })
+        : condition.language
+    case 'experience':
+      return t('match.condition.experience', {
+        duration: t('match.profile.experience', {
+          years: Math.floor(condition.maxMonths / 12),
+          months: condition.maxMonths % 12,
+        }),
+      })
+    case 'graduationRelative':
+      return t('match.condition.graduationRelative', { months: condition.months })
+    case 'graduationCohort':
+      return t('match.condition.graduationCohort', { year: String(condition.year) })
+    case 'graduationRange': {
+      const from = condition.from ? formatDate(condition.from, intl.locale) : undefined
+      const to = condition.to ? formatDate(condition.to, intl.locale) : undefined
+      if (from && to) {
+        return t('match.condition.graduationBetween', { from, to })
+      }
+      return from ? t('match.condition.graduationFrom', { from }) : t('match.condition.graduationUntil', { to: to ?? '' })
+    }
+    case 'workRights':
+      return t(WORK_RIGHTS_KIND_IDS[condition.kind])
+    default:
+      return t('match.condition.other')
+  }
+}
+
+const DEGREE_IDS = {
+  associate: 'profile.degree.associate',
+  bachelor: 'profile.degree.bachelor',
+  master: 'profile.degree.master',
+  doctorate: 'profile.degree.doctorate',
+} as const satisfies Record<DegreeLevel, MessageId>
+
+function profileTextOf(row: EligibilityRowVm, t: ReturnType<typeof useT>, intl: IntlShape): string {
   const says = row.profileSays
   if (says.kind === 'workPermission') {
     return t(WORK_PERMISSION_IDS[says.value as keyof typeof WORK_PERMISSION_IDS])
   }
   if (says.kind === 'boolean') {
     return t(says.value ? 'match.profile.yes' : 'match.profile.no')
+  }
+  if (says.kind === 'languageLevel') {
+    return t(LANGUAGE_LEVEL_IDS[says.level])
+  }
+  if (says.kind === 'months') {
+    return t('match.profile.experience', { years: Math.floor(says.months / 12), months: says.months % 12 })
+  }
+  if (says.kind === 'graduation') {
+    const at = new Date(Date.UTC(says.year, says.month - 1, says.day ?? 1))
+    const date = intl.formatDate(at, {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: 'long',
+      ...(says.day != null ? { day: 'numeric' } : {}),
+    })
+    return t('match.profile.graduation', { degree: t(DEGREE_IDS[says.degreeLevel]), status: says.status, date })
   }
   return t('match.profile.none')
 }

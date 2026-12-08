@@ -251,6 +251,24 @@ describe('toMatchVm Job quotes', () => {
     })
   })
 
+  it('describes a stated condition that has no quote instead of calling it not stated', () => {
+    const languageId = '44444444-4444-4444-8444-444444444444'
+    const manualJob = {
+      ...job,
+      languageRequirements: [{ id: languageId, origin: 'manual', language: 'English', level: 'fluent' }],
+    } as unknown as Job
+    const lang = {
+      ...match,
+      eligibility: [
+        { dimension: 'language', status: 'pass', reasonCode: 'ELIGIBILITY_MET', profileField: 'languages', conditionId: languageId },
+      ],
+    } as unknown as MatchView
+    expect(toMatchVm(lang, manualJob).eligibility[0].jobSays).toEqual({
+      kind: 'condition',
+      condition: { family: 'language', language: 'English', level: 'fluent' },
+    })
+  })
+
   it('does not borrow another condition quote when the ID is unmatched', () => {
     const stale = {
       ...match,
@@ -264,6 +282,48 @@ describe('toMatchVm Job quotes', () => {
       ],
     } as unknown as MatchView
     expect(toMatchVm(stale, job).eligibility[0].jobSays).toEqual({ kind: 'notStated' })
+  })
+})
+
+describe('toMatchVm reasons', () => {
+  const EMITTED_CODES = [
+    'ELIGIBILITY_MET',
+    'JOB_CONDITION_NOT_STATED',
+    'PROFILE_FACT_MISSING',
+    'UNSUPPORTED_CONDITION',
+    'UNSUPPORTED_CONDITION_TIMING',
+    'JOB_CONDITION_INCOMPLETE',
+    'PERMANENT_RESIDENCY_REQUIRED',
+    'WORK_PERMISSION_REQUIRED',
+    'SPONSORSHIP_TO_START_REQUIRED',
+    'RESTRICTED_WORK_PERMISSION_UNESTABLISHED',
+    'FUTURE_SPONSORSHIP_NOT_ASSESSED',
+    'LANGUAGE_LEVEL_BELOW_REQUIRED',
+    'LANGUAGE_LEVEL_UNSPECIFIED',
+    'AMBIGUOUS_LANGUAGE',
+    'INCOMPARABLE_LANGUAGE_MODALITY',
+    'GRADUATION_OUTSIDE_WINDOW',
+    'GRADUATION_PRECISION_STRADDLES_CUTOFF',
+    'GRADUATION_PRECISION_AMBIGUOUS_ORDERING',
+    'GRADUATION_REFERENCE_UNRESOLVED',
+    'COMPLETED_GRADUATION_REQUIRED',
+    'EXPERIENCE_EXCEEDS_CAP',
+    'INCOMPARABLE_EXPERIENCE_SCOPE',
+    'QUOTE_NOT_VERBATIM',
+    'OPTIONAL_OR_INVITATION_CLAUSE',
+    'QUOTE_CONTRADICTS_CONDITION',
+    'QUOTE_MISMATCHES_CONDITION',
+    'UNSUPPORTED_EXTRACTED_WINDOW',
+  ]
+  const withCode = (reasonCode: string) =>
+    ({ ...match, eligibility: [{ dimension: 'work_rights', status: 'unknown', reasonCode }] }) as unknown as MatchView
+
+  it.each(EMITTED_CODES)('gives %s its own cataloged reason', (code) => {
+    expect(toMatchVm(withCode(code), job).eligibility[0].reasonId).toBe(`match.reason.${code}`)
+  })
+
+  it('falls back to the generic reason for a code it does not know', () => {
+    expect(toMatchVm(withCode('SOMETHING_NEW'), job).eligibility[0].reasonId).toBe('match.reason.unrecognized')
   })
 })
 
