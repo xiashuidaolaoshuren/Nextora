@@ -864,6 +864,7 @@ components:
               type: string
     EligibilitySummary:
       type: object
+      description: Counts of the Eligibility check rows in the Job's Match view, including one "not stated" row per family the Job does not mention. Counts are not limited to four.
       required:
         - conflictCount
         - unknownCount
@@ -872,8 +873,10 @@ components:
       properties:
         conflictCount:
           type: integer
+          description: Number of Eligibility rows whose status is "fail".
         unknownCount:
           type: integer
+          description: Number of Eligibility rows whose status is "unknown".
         rulesVersion:
           type: string
         assessmentDate:
@@ -911,6 +914,7 @@ components:
           format: date
         eligibility:
           type: array
+          description: One row per stated Job condition, in family order. A family with no stated condition contributes one "JOB_CONDITION_NOT_STATED" row. Rows sharing a dimension are independent.
           items:
             $ref: '#/components/schemas/EligibilityCheck'
         preferences:

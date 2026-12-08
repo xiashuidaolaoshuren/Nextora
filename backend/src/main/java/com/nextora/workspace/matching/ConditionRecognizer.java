@@ -5,8 +5,10 @@ import com.nextora.workspace.job.JobDtos.GraduationConditionView;
 import com.nextora.workspace.job.JobDtos.LanguageRequirementView;
 import com.nextora.workspace.job.JobDtos.WorkRightsRestrictionView;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,6 +29,37 @@ final class ConditionRecognizer {
     private static final Pattern ZH_YEARS_PATTERN = Pattern.compile("(\\d+)\\s*年");
     private static final Pattern ZH_MONTHS_PATTERN = Pattern.compile("(\\d+)\\s*個?月");
     private static final Pattern COHORT_YEAR_PATTERN = Pattern.compile("(20\\d{2})");
+    private static final Pattern TOTAL_FULL_TIME_PATTERN = Pattern.compile("full[- ]time\\s+(?:work\\s+)?experience");
+    private static final Pattern TOTAL_FULL_TIME_ZH_PATTERN = Pattern.compile("全職(?:工作)?經驗");
+    private static final Pattern EN_WORD_DURATION_PATTERN = Pattern.compile(
+            "\\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s+(months?|years?)\\b");
+    private static final Pattern ZH_WORD_DURATION_PATTERN = Pattern.compile(
+            "(一|二|兩|两|三|四|五|六|七|八|九|十)\\s*(個月|个月|月|年)");
+    private static final Map<String, Integer> WORD_NUMBERS = Map.ofEntries(
+            Map.entry("one", 1),
+            Map.entry("two", 2),
+            Map.entry("three", 3),
+            Map.entry("four", 4),
+            Map.entry("five", 5),
+            Map.entry("six", 6),
+            Map.entry("seven", 7),
+            Map.entry("eight", 8),
+            Map.entry("nine", 9),
+            Map.entry("ten", 10),
+            Map.entry("eleven", 11),
+            Map.entry("twelve", 12),
+            Map.entry("一", 1),
+            Map.entry("二", 2),
+            Map.entry("兩", 2),
+            Map.entry("两", 2),
+            Map.entry("三", 3),
+            Map.entry("四", 4),
+            Map.entry("五", 5),
+            Map.entry("六", 6),
+            Map.entry("七", 7),
+            Map.entry("八", 8),
+            Map.entry("九", 9),
+            Map.entry("十", 10));
 
     private ConditionRecognizer() {}
 
@@ -102,11 +135,11 @@ final class ConditionRecognizer {
             return new RecognitionResult(false, quoteStatus, "OPTIONAL_OR_INVITATION_CLAUSE");
         }
         if ("cohort".equals(cond.windowKind())) {
-            Matcher m = COHORT_YEAR_PATTERN.matcher(q);
-            if (!m.find() || cond.cohortYear() == null || Integer.parseInt(m.group(1)) != cond.cohortYear()) {
-                return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
-            }
-            if (!lower.contains("graduate") && !q.contains("畢業")) {
+            Matcher english = Pattern.compile("(?i)(?:(?:only|must be|limited to)\\s+(20\\d{2})\\s+graduates?|(20\\d{2})\\s+graduates?\\s+only)").matcher(q);
+            Matcher chinese = Pattern.compile("只限(20\\d{2})年畢業生").matcher(q);
+            Matcher match = english.find() ? english : chinese.find() ? chinese : null;
+            String year = match == null ? null : match.group(1) != null ? match.group(1) : match.group(2);
+            if (year == null || cond.cohortYear() == null || Integer.parseInt(year) != cond.cohortYear()) {
                 return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
             }
             return new RecognitionResult(true, quoteStatus, null);
@@ -140,10 +173,10 @@ final class ConditionRecognizer {
         if (lower.contains("post-grad") || lower.contains("post graduation") || q.contains("畢業後")) {
             return new RecognitionResult(false, quoteStatus, "INCOMPARABLE_EXPERIENCE_SCOPE");
         }
-        boolean hasTotalFullTime = (lower.contains("full-time") || lower.contains("full time") || q.contains("全職"))
-                && (lower.contains("experience") || q.contains("經驗"));
+        boolean hasTotalFullTime = TOTAL_FULL_TIME_PATTERN.matcher(lower).find()
+                || TOTAL_FULL_TIME_ZH_PATTERN.matcher(q).find();
         boolean hasCap = lower.contains("no more than") || lower.contains("maximum") || lower.contains("at most")
-                || lower.contains("up to") || q.contains("不超過") || q.contains("最多");
+                || lower.contains("up to") || q.contains("不超過") || q.contains("不得超過") || q.contains("最多");
         if (!hasTotalFullTime || !hasCap) {
             return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
         }
@@ -193,7 +226,11 @@ final class ConditionRecognizer {
     }
 
     private static String recognizeWorkRightsKind(String q, String lower) {
-        if (lower.contains("permanent resident") || q.contains("永久性居民") || q.contains("永久居民")) {
+        if (lower.contains("hong kong permanent resident required")
+                || lower.contains("hong kong permanent residents only")
+                || lower.contains("must be a hong kong permanent resident")
+                || q.contains("必須為香港永久性居民")
+                || q.contains("只限香港永久性居民")) {
             return "permanent_residency";
         }
         if (lower.contains("legally permitted to work") || lower.contains("eligible to work")
@@ -240,22 +277,38 @@ final class ConditionRecognizer {
     }
 
     private static Integer extractMonths(String q, String lower) {
-        Matcher m = EN_MONTHS_PATTERN.matcher(lower);
-        if (m.find()) {
-            return Integer.parseInt(m.group(1));
+        List<Integer> found = new ArrayList<>();
+        collectNumbers(EN_MONTHS_PATTERN, lower, 1, found);
+        collectNumbers(EN_YEARS_PATTERN, lower, 12, found);
+        collectNumbers(ZH_MONTHS_PATTERN, q, 1, found);
+        collectNumbers(ZH_YEARS_PATTERN, q, 12, found);
+        collectWordDurations(EN_WORD_DURATION_PATTERN, lower, found);
+        collectWordDurations(ZH_WORD_DURATION_PATTERN, q, found);
+
+        List<Integer> distinct = found.stream().distinct().toList();
+        if (distinct.size() != 1) {
+            return null;
         }
-        m = EN_YEARS_PATTERN.matcher(lower);
-        if (m.find()) {
-            return Integer.parseInt(m.group(1)) * 12;
+        int months = distinct.getFirst();
+        return months > 0 && months <= 1200 ? months : null;
+    }
+
+    private static void collectNumbers(Pattern pattern, String text, int multiplier, List<Integer> found) {
+        Matcher m = pattern.matcher(text);
+        while (m.find()) {
+            found.add(Integer.parseInt(m.group(1)) * multiplier);
         }
-        m = ZH_MONTHS_PATTERN.matcher(q);
-        if (m.find()) {
-            return Integer.parseInt(m.group(1));
+    }
+
+    private static void collectWordDurations(Pattern pattern, String text, List<Integer> found) {
+        Matcher m = pattern.matcher(text);
+        while (m.find()) {
+            Integer number = WORD_NUMBERS.get(m.group(1));
+            if (number != null) {
+                String unit = m.group(2);
+                boolean isMonth = unit.startsWith("month") || unit.endsWith("月");
+                found.add(number * (isMonth ? 1 : 12));
+            }
         }
-        m = ZH_YEARS_PATTERN.matcher(q);
-        if (m.find()) {
-            return Integer.parseInt(m.group(1)) * 12;
-        }
-        return null;
     }
 }

@@ -192,6 +192,51 @@ describe('ProfilePage', () => {
     expect(api.requests.filter((r) => r.method === 'PATCH')[2]?.body).toEqual({ graduationDates: [] })
   })
 
+  it('records an optional graduation day and clears it back to month precision', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('PATCH', '/profile', ({ body }) => ({ body: { ...EMPTY, ...(body as object) } }))
+
+    renderProfile()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add degree' }))
+    fireEvent.change(screen.getByLabelText('Degree level'), { target: { value: 'master' } })
+    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '06' } })
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2027' } })
+    fireEvent.click(within(screen.getByRole('group', { name: 'Completed or expected' })).getByRole('button', { name: 'Expected' }))
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1))
+
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '15' } })
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(2))
+    expect(api.requests.filter((r) => r.method === 'PATCH')[1]?.body).toEqual({
+      graduationDates: [{ degreeLevel: 'master', status: 'expected', year: 2027, month: 6, day: 15 }],
+    })
+
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '' } })
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(3))
+    expect(api.requests.filter((r) => r.method === 'PATCH')[2]?.body).toEqual({
+      graduationDates: [{ degreeLevel: 'master', status: 'expected', year: 2027, month: 6 }],
+    })
+  })
+
+  it('shows a saved graduation year the server accepts outside the old range', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({
+      body: {
+        ...EMPTY,
+        graduationDates: [{ degreeLevel: 'bachelor', status: 'completed', year: 2100, month: 1 }],
+      },
+    }))
+
+    renderProfile()
+
+    const year = (await screen.findByLabelText('Year')) as HTMLSelectElement
+    expect(year.value).toBe('2100')
+    const options = Array.from(year.querySelectorAll('option')).map((option) => option.textContent)
+    expect(options).toContain('1900')
+    expect(options).toContain('2100')
+  })
+
   it('shows an invalid-date message on the degrees row when the server rejects a graduation date', async () => {
     const api = installMockApi()
     api.on('GET', '/profile', () => ({ body: EMPTY }))
@@ -241,6 +286,7 @@ describe('ProfilePage', () => {
 
     fireEvent.change(screen.getByLabelText('Other language'), { target: { value: 'Japanese' } })
     fireEvent.change(screen.getByLabelText('Other language level'), { target: { value: 'basic' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add language' }))
     await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(2))
     expect(api.requests.filter((r) => r.method === 'PATCH')[1]?.body).toEqual({
       languages: [
@@ -248,6 +294,71 @@ describe('ProfilePage', () => {
         { language: 'Japanese', level: 'basic' },
       ],
     })
+  })
+
+  it('adds an other language only when the Candidate confirms it', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    api.on('PATCH', '/profile', ({ body }) => ({ body: { ...EMPTY, ...(body as object) } }))
+
+    renderProfile()
+
+    fireEvent.change(await screen.findByLabelText('Other language'), { target: { value: 'Japanese' } })
+    fireEvent.change(screen.getByLabelText('Other language level'), { target: { value: 'basic' } })
+    expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add language' }))
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1))
+    expect(api.requests.filter((r) => r.method === 'PATCH')[0]?.body).toEqual({
+      languages: [{ language: 'Japanese', level: 'basic' }],
+    })
+  })
+
+  it('sends one add at a time and retries the unchanged draft after a rejection', async () => {
+    const api = installMockApi()
+    api.on('GET', '/profile', () => ({ body: EMPTY }))
+    let release: () => void = () => {}
+    let calls = 0
+    api.on('PATCH', '/profile', async ({ body }) => {
+      calls += 1
+      if (calls === 1) {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return {
+          status: 400,
+          body: {
+            type: 'about:blank',
+            title: 'Validation failed',
+            status: 400,
+            code: 'VALIDATION_FAILED',
+            errors: [{ field: 'languages[0].language', code: 'DUPLICATE' }],
+          },
+        }
+      }
+      return { body: { ...EMPTY, ...(body as object) } }
+    })
+
+    renderProfile()
+
+    fireEvent.change(await screen.findByLabelText('Other language'), { target: { value: 'Japanese' } })
+    fireEvent.change(screen.getByLabelText('Other language level'), { target: { value: 'basic' } })
+    const add = screen.getByRole('button', { name: 'Add language' })
+    fireEvent.click(add)
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1))
+    fireEvent.click(add)
+    release()
+    expect(await screen.findByText('This entry is already in the list.')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1)
+    expect((screen.getByLabelText('Other language') as HTMLInputElement).value).toBe('Japanese')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add language' }))
+    await waitFor(() => expect(api.requests.filter((r) => r.method === 'PATCH')).toHaveLength(2))
+    expect(api.requests.filter((r) => r.method === 'PATCH')[1]?.body).toEqual({
+      languages: [{ language: 'Japanese', level: 'basic' }],
+    })
+    await waitFor(() => expect((screen.getByLabelText('Other language') as HTMLInputElement).value).toBe(''))
   })
 
   it('shows the duplicate-entry message on the languages section when the server rejects a repeat', async () => {
@@ -268,6 +379,7 @@ describe('ProfilePage', () => {
 
     fireEvent.change(await screen.findByLabelText('Other language'), { target: { value: 'English' } })
     fireEvent.change(screen.getByLabelText('Other language level'), { target: { value: 'basic' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add language' }))
 
     expect(await screen.findByText('This entry is already in the list.')).toBeInTheDocument()
   })
@@ -594,6 +706,7 @@ describe('ProfilePage', () => {
 
     fireEvent.change(await screen.findByLabelText('Other language'), { target: { value: 'Japanese' } })
     fireEvent.change(screen.getByLabelText('Other language level'), { target: { value: 'basic' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add language' }))
     expect(await screen.findByText('This entry is already in the list.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove Japanese' })).toBeNull()
     expect((screen.getByLabelText('Other language') as HTMLInputElement).value).toBe('Japanese')

@@ -72,7 +72,7 @@ class MatchApiTest {
 
         JsonNode match = objectMapper.readTree(response.getBody());
         assertThat(match.get("jobId").asString()).isEqualTo(jobId.toString());
-        assertThat(match.get("rulesVersion").asString()).isEqualTo("v1");
+        assertThat(match.get("rulesVersion").asString()).isEqualTo("v2");
         assertThat(match.hasNonNull("assessedAt")).isTrue();
         assertThat(match.hasNonNull("assessmentDate")).isTrue();
 
@@ -164,7 +164,7 @@ class MatchApiTest {
         JsonNode summary = entry.get("eligibilitySummary");
         assertThat(summary.get("conflictCount").asInt()).isEqualTo(1);
         assertThat(summary.get("unknownCount").asInt()).isEqualTo(3);
-        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v1");
+        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v2");
         assertThat(summary.get("assessmentDate").asString()).isEqualTo("2026-12-01");
 
         // Edit Profile -> list reflects immediately
@@ -227,6 +227,116 @@ class MatchApiTest {
         if (detail.hasNonNull("job")) {
             assertThat(detail.get("job").has("eligibilitySummary")).isFalse();
         }
+    }
+
+    @Test
+    void eachStatedConditionKeepsItsOwnResult() throws Exception {
+        client().patch().uri("/api/v1/profile").contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"hongKongPermanentResident":false,"workPermission":null,"languages":[],"graduationDates":[],"fullTimeExperienceMonths":null}
+                        """)
+                .retrieve().toBodilessEntity();
+
+        String body = """
+                {
+                  "fields":{"title":"Every condition"},
+                  "workRightsRestrictions":[
+                    {"kind":"permanent_residency","timing":"current"},
+                    {"kind":"work_permission","timing":"current"}
+                  ],
+                  "languageRequirements":[
+                    {"language":"English","level":"fluent"},
+                    {"language":"Cantonese","level":"fluent"}
+                  ],
+                  "graduationConditions":[
+                    {"acceptsExpected":false,"windowKind":"cohort","cohortYear":2024},
+                    {"acceptsExpected":false,"windowKind":"cohort","cohortYear":2025}
+                  ],
+                  "experienceCaps":[
+                    {"maxMonths":24,"scope":"total_full_time"},
+                    {"maxMonths":36,"scope":"total_full_time"}
+                  ]
+                }
+                """;
+        JsonNode job = objectMapper.readTree(
+                client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).body(body)
+                        .retrieve().toEntity(String.class).getBody()).get("job");
+        UUID residencyId = UUID.fromString(job.get("workRightsRestrictions").get(0).get("id").asString());
+        UUID permissionId = UUID.fromString(job.get("workRightsRestrictions").get(1).get("id").asString());
+
+        JsonNode match = objectMapper.readTree(client().get()
+                .uri("/api/v1/jobs/" + job.get("id").asString() + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        JsonNode eligibility = match.get("eligibility");
+        assertThat(eligibility).hasSize(8);
+        assertThat(eligibility.get(0).get("conditionId").asString()).isEqualTo(residencyId.toString());
+        assertThat(eligibility.get(0).get("status").asString()).isEqualTo("fail");
+        assertThat(eligibility.get(0).get("reasonCode").asString()).isEqualTo("PERMANENT_RESIDENCY_REQUIRED");
+        assertThat(eligibility.get(1).get("conditionId").asString()).isEqualTo(permissionId.toString());
+        assertThat(eligibility.get(1).get("status").asString()).isEqualTo("unknown");
+        assertThat(eligibility.get(1).get("reasonCode").asString()).isEqualTo("PROFILE_FACT_MISSING");
+
+        assertThat(List.of(
+                eligibility.get(2).get("conditionId").asString(),
+                eligibility.get(3).get("conditionId").asString()))
+                .containsExactly(
+                        job.get("languageRequirements").get(0).get("id").asString(),
+                        job.get("languageRequirements").get(1).get("id").asString());
+        assertThat(List.of(
+                eligibility.get(4).get("conditionId").asString(),
+                eligibility.get(5).get("conditionId").asString()))
+                .containsExactly(
+                        job.get("graduationConditions").get(0).get("id").asString(),
+                        job.get("graduationConditions").get(1).get("id").asString());
+        assertThat(List.of(
+                eligibility.get(6).get("conditionId").asString(),
+                eligibility.get(7).get("conditionId").asString()))
+                .containsExactly(
+                        job.get("experienceCaps").get(0).get("id").asString(),
+                        job.get("experienceCaps").get(1).get("id").asString());
+    }
+
+    @Test
+    void listCountsMatchTheDetailRows() throws Exception {
+        mutableClock.set(Instant.parse("2026-12-01T12:00:00Z"));
+        client().patch().uri("/api/v1/profile").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"hongKongPermanentResident\":false}")
+                .retrieve().toBodilessEntity();
+
+        String body = """
+                {"fields":{"title":"Five residency conditions"},"workRightsRestrictions":[
+                  {"kind":"permanent_residency"},{"kind":"permanent_residency"},{"kind":"permanent_residency"},
+                  {"kind":"permanent_residency"},{"kind":"permanent_residency"}
+                ]}
+                """;
+        String jobId = objectMapper.readTree(
+                client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).body(body)
+                        .retrieve().toEntity(String.class).getBody()).get("job").get("id").asString();
+
+        JsonNode detail = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        int conflicts = 0;
+        int unknowns = 0;
+        for (JsonNode row : detail.get("eligibility")) {
+            if ("fail".equals(row.get("status").asString())) {
+                conflicts++;
+            } else if ("unknown".equals(row.get("status").asString())) {
+                unknowns++;
+            }
+        }
+        assertThat(conflicts).isGreaterThan(4);
+        assertThat(unknowns).isEqualTo(3);
+
+        JsonNode listed = null;
+        for (JsonNode item : objectMapper.readTree(client().get().uri("/api/v1/jobs").retrieve().toEntity(String.class).getBody())) {
+            if (jobId.equals(item.get("id").asString())) {
+                listed = item;
+            }
+        }
+        assertThat(listed.get("eligibilitySummary").get("conflictCount").asInt()).isEqualTo(conflicts);
+        assertThat(listed.get("eligibilitySummary").get("unknownCount").asInt()).isEqualTo(unknowns);
+        assertThat(listed.get("eligibilitySummary").get("assessmentDate").asString())
+                .isEqualTo(detail.get("assessmentDate").asString());
     }
 
     private static JsonNode findEligibility(JsonNode match, String dimension) {

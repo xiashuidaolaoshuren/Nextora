@@ -67,7 +67,11 @@ class ConditionRecognizerTest {
                 Arguments.of("cohort", 2026, null, "2026 graduates only.", "Open to 2026 graduates only.", true),
                 Arguments.of("cohort", 2026, null, "只限2026年畢業生", "申請資格：只限2026年畢業生。", true),
                 Arguments.of("relative", null, 12, "Graduated within 12 months.", "Graduated within 12 months.", true),
+                Arguments.of("relative", null, 24, "Graduated within the past two years.", "Graduated within the past two years.", true),
+                Arguments.of("relative", null, 24, "須於過去兩年內畢業", "申請資格：須於過去兩年內畢業。", true),
                 // Near misses
+                Arguments.of("cohort", 2024, null, "We hired 2024 graduates last year.", "We hired 2024 graduates last year.", false),
+                Arguments.of("cohort", 2024, null, "Graduated before 2024.", "Graduated before 2024.", false),
                 Arguments.of("cohort", 2026, null, "Fresh graduates welcome.", "Fresh graduates welcome.", false),
                 Arguments.of("relative", null, 12, "Recent graduates preferred.", "Recent graduates preferred.", false)
         );
@@ -86,7 +90,10 @@ class ConditionRecognizerTest {
         return Stream.of(
                 Arguments.of(24, "total_full_time", "No more than 2 years of full-time work experience.", "No more than 2 years of full-time work experience.", true),
                 Arguments.of(24, "total_full_time", "不超過2年全職工作經驗", "要求：不超過2年全職工作經驗。", true),
+                Arguments.of(24, "total_full_time", "No more than two years of full-time work experience.", "No more than two years of full-time work experience.", true),
+                Arguments.of(24, "total_full_time", "全職工作經驗不得超過兩年", "要求：全職工作經驗不得超過兩年。", true),
                 // Near misses
+                Arguments.of(24, "total_full_time", "No more than 2 years of full-time accounting experience.", "No more than 2 years of full-time accounting experience.", false),
                 Arguments.of(24, "total_full_time", "No more than 2 years of post-graduation experience.", "No more than 2 years of post-graduation experience.", false),
                 Arguments.of(24, "total_full_time", "No more than 2 years of full-time work experience preferred.", "No more than 2 years of full-time work experience preferred.", false)
         );

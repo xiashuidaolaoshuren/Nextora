@@ -10,6 +10,7 @@ import com.nextora.workspace.profile.ProfileDtos.Profile;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,17 +53,16 @@ final class EligibilityRules {
 
     private EligibilityRules() {}
 
-    static EligibilityCheckView evaluateWorkRights(
+    static List<EligibilityCheckView> evaluateWorkRights(
             List<WorkRightsRestrictionView> conditions, String rawText, Profile profile) {
         if (conditions == null || conditions.isEmpty()) {
-            return EligibilityCheckView.missingCondition("work_rights");
+            return List.of(EligibilityCheckView.missingCondition("work_rights"));
         }
-        EligibilityCheckView bestWorst = null;
+        List<EligibilityCheckView> rows = new ArrayList<>();
         for (WorkRightsRestrictionView cond : conditions) {
-            EligibilityCheckView row = evaluateSingleWorkRights(cond, rawText, profile);
-            bestWorst = pickWorst(bestWorst, row);
+            rows.add(evaluateSingleWorkRights(cond, rawText, profile));
         }
-        return bestWorst;
+        return List.copyOf(rows);
     }
 
     private static EligibilityCheckView evaluateSingleWorkRights(
@@ -124,21 +124,6 @@ final class EligibilityRules {
         };
     }
 
-    static EligibilityCheckView pickWorst(EligibilityCheckView current, EligibilityCheckView candidate) {
-        if (current == null) {
-            return candidate;
-        }
-        return severity(candidate.status()) > severity(current.status()) ? candidate : current;
-    }
-
-    private static int severity(String status) {
-        return switch (status) {
-            case "fail" -> 2;
-            case "unknown" -> 1;
-            default -> 0;
-        };
-    }
-
     static String quoteStatus(String origin, String quotedSentence, String rawText) {
         if (quotedSentence == null || quotedSentence.isBlank()) {
             return "not_applicable".equals(origin) ? "not_applicable" : "none";
@@ -171,17 +156,16 @@ final class EligibilityRules {
                 "work_rights", "unknown", reasonCode, profileField, cond.id(), cond.origin(), quoteStatus, null, null, null, jobVal, profileVal);
     }
 
-    static EligibilityCheckView evaluateLanguages(
+    static List<EligibilityCheckView> evaluateLanguages(
             List<LanguageRequirementView> conditions, String rawText, Profile profile) {
         if (conditions == null || conditions.isEmpty()) {
-            return EligibilityCheckView.missingCondition("language");
+            return List.of(EligibilityCheckView.missingCondition("language"));
         }
-        EligibilityCheckView worst = null;
+        List<EligibilityCheckView> rows = new ArrayList<>();
         for (LanguageRequirementView cond : conditions) {
-            EligibilityCheckView row = evaluateSingleLanguage(cond, rawText, profile);
-            worst = pickWorst(worst, row);
+            rows.add(evaluateSingleLanguage(cond, rawText, profile));
         }
-        return worst;
+        return List.copyOf(rows);
     }
 
     private static EligibilityCheckView evaluateSingleLanguage(
@@ -252,21 +236,20 @@ final class EligibilityRules {
         return LANGUAGE_ALIASES.getOrDefault(lower, lower);
     }
 
-    static EligibilityCheckView evaluateGraduation(
+    static List<EligibilityCheckView> evaluateGraduation(
             List<GraduationConditionView> conditions,
             String jobDeadline,
             String rawText,
             Profile profile,
             LocalDate assessmentDate) {
         if (conditions == null || conditions.isEmpty()) {
-            return EligibilityCheckView.missingCondition("graduation");
+            return List.of(EligibilityCheckView.missingCondition("graduation"));
         }
-        EligibilityCheckView worst = null;
+        List<EligibilityCheckView> rows = new ArrayList<>();
         for (GraduationConditionView cond : conditions) {
-            EligibilityCheckView row = evaluateSingleGraduation(cond, jobDeadline, rawText, profile, assessmentDate);
-            worst = pickWorst(worst, row);
+            rows.add(evaluateSingleGraduation(cond, jobDeadline, rawText, profile, assessmentDate));
         }
-        return worst;
+        return List.copyOf(rows);
     }
 
     private static EligibilityCheckView evaluateSingleGraduation(
@@ -407,17 +390,16 @@ final class EligibilityRules {
         return new IntervalOutcome("unknown", "GRADUATION_PRECISION_AMBIGUOUS_ORDERING", possibleNewest.get(0));
     }
 
-    static EligibilityCheckView evaluateExperienceCaps(
+    static List<EligibilityCheckView> evaluateExperienceCaps(
             List<ExperienceCapView> conditions, String rawText, Profile profile) {
         if (conditions == null || conditions.isEmpty()) {
-            return EligibilityCheckView.missingCondition("experience_cap");
+            return List.of(EligibilityCheckView.missingCondition("experience_cap"));
         }
-        EligibilityCheckView worst = null;
+        List<EligibilityCheckView> rows = new ArrayList<>();
         for (ExperienceCapView cond : conditions) {
-            EligibilityCheckView row = evaluateSingleExperienceCap(cond, rawText, profile);
-            worst = pickWorst(worst, row);
+            rows.add(evaluateSingleExperienceCap(cond, rawText, profile));
         }
-        return worst;
+        return List.copyOf(rows);
     }
 
     private static EligibilityCheckView evaluateSingleExperienceCap(

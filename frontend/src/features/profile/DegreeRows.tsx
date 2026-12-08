@@ -29,7 +29,17 @@ const LEVELS: Array<{ value: DegreeLevel; labelId: MessageId }> = [
 ]
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
-const YEARS = Array.from({ length: 2035 - 1950 + 1 }, (_, i) => String(1950 + i))
+// Matches the server's accepted range, so a saved date is always representable here.
+const YEARS = Array.from({ length: 2100 - 1900 + 1 }, (_, i) => String(1900 + i))
+
+// The days that actually exist in the chosen month, including leap years. No month means no day choice yet.
+function daysInRow(row: DegreeRow): string[] {
+  if (row.month === '' || row.year === '') {
+    return []
+  }
+  const count = new Date(Number(row.year), Number(row.month), 0).getDate()
+  return Array.from({ length: count }, (_, i) => String(i + 1))
+}
 
 // A row is sent only once it is complete. Incomplete rows stay on screen until they are finished.
 function completeOf(row: DegreeRow): GraduationDate | null {
@@ -165,6 +175,21 @@ export function DegreeRows({ profile }: { profile: Profile }) {
                   </option>
                 ))}
               </select>
+              {daysInRow(row).length > 0 ? (
+                <select
+                  className="select"
+                  aria-label={t('profile.degree.day')}
+                  value={row.day}
+                  onChange={(event) => update(row.id, { day: event.target.value })}
+                >
+                  <option value="">{t('profile.degree.dayNotSet')}</option>
+                  {daysInRow(row).map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
               <button type="button" className="btn btn-sm btn-ghost" aria-label={t('profile.degree.removeAria')} onClick={() => remove(row.id)}>
                 {t('profile.degree.remove')}
               </button>

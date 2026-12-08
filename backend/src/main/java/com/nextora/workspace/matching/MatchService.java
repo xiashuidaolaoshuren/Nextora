@@ -1,9 +1,13 @@
 package com.nextora.workspace.matching;
 
 import com.nextora.workspace.common.OwnerWorkGate;
+import com.nextora.workspace.job.JobDtos.ExperienceCapView;
+import com.nextora.workspace.job.JobDtos.GraduationConditionView;
 import com.nextora.workspace.job.JobDtos.Job;
 import com.nextora.workspace.job.JobDtos.JobAssessmentSnapshot;
 import com.nextora.workspace.job.JobDtos.JobSummary;
+import com.nextora.workspace.job.JobDtos.LanguageRequirementView;
+import com.nextora.workspace.job.JobDtos.WorkRightsRestrictionView;
 import com.nextora.workspace.job.JobService;
 import com.nextora.workspace.profile.ProfileDtos.Profile;
 import com.nextora.workspace.profile.ProfileService;
@@ -13,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,11 +55,15 @@ public class MatchService {
         LocalDate assessmentDate = snapshot.assessedAt().atZone(HK_ZONE).toLocalDate();
         Job job = snapshot.job();
         Profile profile = snapshot.profile();
-        List<EligibilityCheckView> eligibility = List.of(
-                EligibilityRules.evaluateWorkRights(job.workRightsRestrictions(), job.rawText(), profile),
-                EligibilityRules.evaluateLanguages(job.languageRequirements(), job.rawText(), profile),
-                EligibilityRules.evaluateGraduation(job.graduationConditions(), job.deadline(), job.rawText(), profile, assessmentDate),
-                EligibilityRules.evaluateExperienceCaps(job.experienceCaps(), job.rawText(), profile));
+        List<EligibilityCheckView> eligibility = evaluate(
+                job.workRightsRestrictions(),
+                job.languageRequirements(),
+                job.graduationConditions(),
+                job.deadline(),
+                job.experienceCaps(),
+                job.rawText(),
+                profile,
+                assessmentDate);
 
         List<PreferenceComparisonView> preferences = List.of(
                 PreferenceComparisons.compareDistrict(job.district(), profile),
@@ -86,14 +95,35 @@ public class MatchService {
                 .toList();
     }
 
+    private static List<EligibilityCheckView> evaluate(
+            List<WorkRightsRestrictionView> workRights,
+            List<LanguageRequirementView> languages,
+            List<GraduationConditionView> graduation,
+            String deadline,
+            List<ExperienceCapView> experienceCaps,
+            String rawText,
+            Profile profile,
+            LocalDate assessmentDate) {
+        List<EligibilityCheckView> rows = new ArrayList<>();
+        rows.addAll(EligibilityRules.evaluateWorkRights(workRights, rawText, profile));
+        rows.addAll(EligibilityRules.evaluateLanguages(languages, rawText, profile));
+        rows.addAll(EligibilityRules.evaluateGraduation(graduation, deadline, rawText, profile, assessmentDate));
+        rows.addAll(EligibilityRules.evaluateExperienceCaps(experienceCaps, rawText, profile));
+        return List.copyOf(rows);
+    }
+
     private static JobListEntry toListEntry(
             JobAssessmentSnapshot j, Profile profile, LocalDate assessmentDate) {
         JobSummary s = j.summary();
-        List<EligibilityCheckView> checks = List.of(
-                EligibilityRules.evaluateWorkRights(j.workRightsRestrictions(), j.rawText(), profile),
-                EligibilityRules.evaluateLanguages(j.languageRequirements(), j.rawText(), profile),
-                EligibilityRules.evaluateGraduation(j.graduationConditions(), s.deadline(), j.rawText(), profile, assessmentDate),
-                EligibilityRules.evaluateExperienceCaps(j.experienceCaps(), j.rawText(), profile));
+        List<EligibilityCheckView> checks = evaluate(
+                j.workRightsRestrictions(),
+                j.languageRequirements(),
+                j.graduationConditions(),
+                s.deadline(),
+                j.experienceCaps(),
+                j.rawText(),
+                profile,
+                assessmentDate);
         int conflicts = 0;
         int unknowns = 0;
         for (EligibilityCheckView c : checks) {

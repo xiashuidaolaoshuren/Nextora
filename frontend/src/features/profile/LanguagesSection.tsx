@@ -68,18 +68,19 @@ export function LanguagesSection({ profile }: { profile: Profile }) {
     void change((list) => withFixed(list, name, value === '' ? null : (value as Level)))
   }
 
-  function chooseOther(value: string) {
-    if (draftName.trim() === '' || value === '') {
-      setDraftLevel(value)
+  // The draft is added only by its own button, so choosing the level first cannot save a half-typed entry.
+  async function addOther() {
+    const language = draftName.trim()
+    if (save.isPending || language === '' || draftLevel === '') {
       return
     }
-    const language = draftName.trim()
-    setDraftLevel(value)
-    void change(
-      (list) => [...list, { language, level: value as Level }],
+    const level = draftLevel as Level
+    await change(
+      (list) => [...list, { language, level }],
       () => {
-        setDraftName('')
-        setDraftLevel('')
+        // A draft edited while the save was in flight stays as the Candidate typed it.
+        setDraftName((current) => (current === language ? '' : current))
+        setDraftLevel((current) => (current === level ? '' : current))
       },
     )
   }
@@ -157,7 +158,7 @@ export function LanguagesSection({ profile }: { profile: Profile }) {
               className="select"
               aria-label={t('profile.lang.otherLevelAria')}
               value={draftLevel}
-              onChange={(event) => chooseOther(event.target.value)}
+              onChange={(event) => setDraftLevel(event.target.value)}
             >
               <option value="">{t('profile.lang.notAnswered')}</option>
               {LEVELS.map((option) => (
@@ -166,6 +167,14 @@ export function LanguagesSection({ profile }: { profile: Profile }) {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={save.isPending || draftName.trim() === '' || draftLevel === ''}
+              onClick={() => void addOther()}
+            >
+              {t('profile.lang.add')}
+            </button>
           </div>
           {rowError ? <span className="field-error">{rowError}</span> : null}
         </div>
