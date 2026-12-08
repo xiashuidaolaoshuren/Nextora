@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { components } from '../../api/schema'
+import { invalidateAssessments } from '../matching/assessmentQueries'
 import { jobQueryKey } from './useJob'
-import { JOBS_QUERY_KEY } from './useJobs'
 
 export type PatchJobBody = components['schemas']['PatchJobRequest']
 
@@ -25,7 +25,8 @@ export function useJobPatch(jobId: string) {
     },
     onSuccess: async (updated) => {
       queryClient.setQueryData(jobQueryKey(jobId), updated)
-      await queryClient.invalidateQueries({ queryKey: JOBS_QUERY_KEY })
+      // Job fields feed graduation windows and preferences, so the match is refetched with the list.
+      await invalidateAssessments(queryClient)
     },
   })
 }

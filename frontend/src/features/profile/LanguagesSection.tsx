@@ -31,7 +31,7 @@ function isFixed(language: string): boolean {
 }
 
 // Sets one of the three fixed languages in place, keeping the stored spelling and order. A null level removes it.
-function withFixed(list: LanguageAbility[], name: string, level: Level | null): LanguageAbility[] {
+export function withFixed(list: LanguageAbility[], name: string, level: Level | null): LanguageAbility[] {
   const index = list.findIndex((l) => sameName(l.language, name))
   if (level === null) {
     return list.filter((_, i) => i !== index)

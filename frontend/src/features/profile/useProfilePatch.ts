@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { components } from '../../api/schema'
+import { invalidateAssessments } from '../matching/assessmentQueries'
 import { PROFILE_QUERY_KEY, currentProfile } from './useProfile'
 
 export type PatchProfileBody = components['schemas']['PatchProfileRequest']
@@ -33,6 +34,7 @@ export function useProfilePatch() {
     onSuccess: async (updated) => {
       await queryClient.cancelQueries({ queryKey: PROFILE_QUERY_KEY })
       queryClient.setQueryData(PROFILE_QUERY_KEY, updated)
+      await invalidateAssessments(queryClient)
     },
   })
 }

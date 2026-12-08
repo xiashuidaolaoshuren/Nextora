@@ -38,7 +38,7 @@ export function ProfilePage() {
           </div>
           <LanguagesSection profile={profile.data} />
         </section>
-        <section className="card p-card" aria-labelledby="ed-h">
+        <section className="card p-card" aria-labelledby="ed-h" id="degrees">
           <div className="card-head">
             <h2 id="ed-h">{t('profile.section.education.title')}</h2>
             <p>{t('profile.section.education.help')}</p>

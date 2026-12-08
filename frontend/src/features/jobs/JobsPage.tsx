@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import type { ProblemBody } from '../../api/problem'
+import { invalidateAssessments } from '../matching/assessmentQueries'
+import { useHongKongRollover } from '../matching/useHongKongRollover'
 import { EmptyState } from '../../ui/EmptyState'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { PageHead } from '../../ui/PageHead'
@@ -10,6 +13,27 @@ import { toJobRowVm } from './jobVm'
 import { NewJobDialog } from './NewJobDialog'
 import { DeadlineCell } from '../applications/DeadlineCell'
 import { useJobs } from './useJobs'
+
+// Advisory counts only. The server computes them; this component only displays them.
+function EligibilityCounts({ counts }: { counts: { conflictCount: number; unknownCount: number } | null }) {
+  const t = useT()
+  if (counts === null) {
+    return null
+  }
+  if (counts.conflictCount === 0 && counts.unknownCount === 0) {
+    return <span className="muted small">{t('jobs.count.none')}</span>
+  }
+  return (
+    <span className="counts">
+      {counts.conflictCount > 0 ? (
+        <span className="count-line c-conflict">{t('jobs.count.conflict', { count: counts.conflictCount })}</span>
+      ) : null}
+      {counts.unknownCount > 0 ? (
+        <span className="count-line c-unknown">{t('jobs.count.unknown', { count: counts.unknownCount })}</span>
+      ) : null}
+    </span>
+  )
+}
 
 // The client throws the parsed Problem body; anything else (for example a network failure) has no code.
 function problemOf(error: unknown): ProblemBody | null {
@@ -23,6 +47,12 @@ export function JobsPage() {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<JobSort>('deadline')
   const [creating, setCreating] = useState(false)
+  const queryClient = useQueryClient()
+  // Every row is assessed on the same Hong Kong day, so the first summary's date stands for the list.
+  const assessmentDate = (jobs.data ?? []).map(toJobRowVm).find((row) => row.eligibility)?.eligibility?.assessmentDate
+  useHongKongRollover(assessmentDate, () => {
+    void invalidateAssessments(queryClient)
+  })
 
   const visible = useMemo(
     () => sortJobs(filterJobs(jobs.data ?? [], query), sort),
@@ -96,6 +126,7 @@ export function JobsPage() {
               <thead>
                 <tr>
                   <th scope="col">{t('jobs.column.job')}</th>
+                  <th scope="col">{t('jobs.column.eligibility')}</th>
                   <th scope="col">{t('jobs.column.deadline')}</th>
                 </tr>
               </thead>
@@ -111,6 +142,9 @@ export function JobsPage() {
                         {row.title.kind === 'untitled' ? t('jobs.untitled') : row.title.value}
                       </button>
                       {row.company ? <span className="cell-sub">{row.company}</span> : null}
+                    </td>
+                    <td>
+                      <EligibilityCounts counts={row.eligibility} />
                     </td>
                     <td>
                       <DeadlineCell deadline={row.deadline} />

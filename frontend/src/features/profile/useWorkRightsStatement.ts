@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { components } from '../../api/schema'
+import { invalidateAssessments } from '../matching/assessmentQueries'
 import { PROFILE_QUERY_KEY } from './useProfile'
 import { PROFILE_MUTATION_SCOPE } from './useProfilePatch'
 
@@ -21,8 +22,9 @@ export function useWorkRightsStatement() {
       }
       return data
     },
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       queryClient.setQueryData(PROFILE_QUERY_KEY, updated)
+      await invalidateAssessments(queryClient)
     },
   })
 }

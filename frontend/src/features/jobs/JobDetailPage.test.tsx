@@ -25,6 +25,224 @@ function renderJob() {
   return renderAt(<JobDetailPage />, { path: `/jobs/${JOB_ID}`, routePattern: '/jobs/:jobId' })
 }
 
+const matchBody = {
+  jobId: JOB_ID,
+  rulesVersion: 'v1',
+  assessedAt: '2026-11-20T08:00:00Z',
+  assessmentDate: '2026-11-20',
+  eligibility: [{ dimension: 'language', status: 'unknown', reasonCode: 'JOB_CONDITION_NOT_STATED' }],
+  preferences: [{ dimension: 'district', status: 'unknown', reasonCode: 'PROFILE_PREFERENCE_MISSING' }],
+}
+
+const emptyProfile = {
+  workPermission: null,
+  hongKongPermanentResident: null,
+  sponsorshipToStart: null,
+  languages: [],
+  graduationDates: [],
+  fullTimeExperienceMonths: null,
+}
+
+const missingWorkPermission = {
+  ...matchBody,
+  eligibility: [
+    { dimension: 'work_rights', status: 'unknown', reasonCode: 'PROFILE_FACT_MISSING', profileField: 'workPermission' },
+  ],
+}
+
+const passingWorkPermission = {
+  ...matchBody,
+  eligibility: [{ dimension: 'work_rights', status: 'pass', reasonCode: 'ELIGIBILITY_MET', profileField: 'workPermission', profileValue: 'yes' }],
+}
+
+describe('JobDetailPage in-place answers', () => {
+  it('answers a missing work-permission fact on the Job page and refreshes the check', async () => {
+    const api = installMockApi()
+    let profile: Record<string, unknown> = { ...emptyProfile }
+    let answered = false
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: answered ? passingWorkPermission : missingWorkPermission }))
+    api.on('GET', '/profile', () => ({ body: profile }))
+    api.on('PATCH', '/profile', () => {
+      answered = true
+      profile = { ...profile, workPermission: 'yes' }
+      return { body: profile }
+    })
+
+    renderJob()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, without restrictions' }))
+
+    await screen.findByText('Meets · advisory')
+    const patch = api.requests.find((request) => request.method === 'PATCH' && request.path === '/profile')
+    expect(patch?.body).toEqual({ workPermission: 'yes' })
+  })
+})
+
+describe('JobDetailPage language answer', () => {
+  it('sets a missing English level in place and refreshes the check', async () => {
+    const api = installMockApi()
+    let profile: Record<string, unknown> = { ...emptyProfile }
+    let answered = false
+    const missingEnglish = {
+      ...matchBody,
+      eligibility: [
+        {
+          dimension: 'language',
+          status: 'unknown',
+          reasonCode: 'PROFILE_FACT_MISSING',
+          profileField: 'languages',
+          jobValue: { language: 'english', level: 'fluent' },
+        },
+      ],
+    }
+    const passingEnglish = {
+      ...matchBody,
+      eligibility: [{ dimension: 'language', status: 'pass', reasonCode: 'ELIGIBILITY_MET', profileField: 'languages' }],
+    }
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: answered ? passingEnglish : missingEnglish }))
+    api.on('GET', '/profile', () => ({ body: profile }))
+    api.on('PATCH', '/profile', (req) => {
+      answered = true
+      profile = { ...profile, languages: (req.body as { languages: unknown[] }).languages }
+      return { body: profile }
+    })
+
+    renderJob()
+
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Your English level' }), {
+      target: { value: 'fluent' },
+    })
+
+    await screen.findByText('Meets · advisory')
+    const patch = api.requests.find((request) => request.method === 'PATCH' && request.path === '/profile')
+    expect(patch?.body).toEqual({ languages: [{ language: 'English', level: 'fluent' }] })
+  })
+})
+
+describe('JobDetailPage degree link and explain-only rows', () => {
+  it('links a missing graduation date to the Profile degree section', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({
+      body: {
+        ...matchBody,
+        eligibility: [
+          {
+            dimension: 'graduation',
+            status: 'unknown',
+            reasonCode: 'PROFILE_FACT_MISSING',
+            profileField: 'graduationDates',
+          },
+        ],
+      },
+    }))
+    api.on('GET', '/profile', () => ({ body: { ...emptyProfile } }))
+
+    renderJob()
+
+    const link = await screen.findByRole('link', { name: 'Add your graduation date' })
+    expect(link).toHaveAttribute('href', '/profile#degrees')
+  })
+
+  it('shows no answer control for a restricted permission, which only explains', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({
+      body: {
+        ...matchBody,
+        eligibility: [
+          {
+            dimension: 'work_rights',
+            status: 'unknown',
+            reasonCode: 'RESTRICTED_WORK_PERMISSION_UNESTABLISHED',
+            profileField: 'workPermission',
+            profileValue: 'yes_with_restrictions',
+          },
+        ],
+      },
+    }))
+    api.on('GET', '/profile', () => ({ body: { ...emptyProfile, workPermission: 'yes_with_restrictions' } }))
+
+    renderJob()
+
+    await screen.findByText('Advisory. Not legal advice or a hiring decision.')
+    const eligibility = screen.getByRole('region', { name: 'Eligibility' })
+    expect(within(eligibility).queryByRole('button', { name: 'Yes, without restrictions' })).not.toBeInTheDocument()
+    expect(within(eligibility).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(within(eligibility).queryByRole('link')).not.toBeInTheDocument()
+  })
+})
+
+describe('JobDetailPage experience answer', () => {
+  it('saves "I have none" as a real zero and refreshes the cap check', async () => {
+    const api = installMockApi()
+    let profile: Record<string, unknown> = { ...emptyProfile }
+    let answered = false
+    const missingExperience = {
+      ...matchBody,
+      eligibility: [
+        {
+          dimension: 'experience_cap',
+          status: 'unknown',
+          reasonCode: 'PROFILE_FACT_MISSING',
+          profileField: 'fullTimeExperienceMonths',
+          jobValue: 24,
+        },
+      ],
+    }
+    const passingExperience = {
+      ...matchBody,
+      eligibility: [{ dimension: 'experience_cap', status: 'pass', reasonCode: 'ELIGIBILITY_MET', profileField: 'fullTimeExperienceMonths' }],
+    }
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: answered ? passingExperience : missingExperience }))
+    api.on('GET', '/profile', () => ({ body: profile }))
+    api.on('PATCH', '/profile', () => {
+      answered = true
+      profile = { ...profile, fullTimeExperienceMonths: 0 }
+      return { body: profile }
+    })
+
+    renderJob()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'I have none' }))
+
+    await screen.findByText('Meets · advisory')
+    const patch = api.requests.find((request) => request.method === 'PATCH' && request.path === '/profile')
+    expect(patch?.body).toEqual({ fullTimeExperienceMonths: 0 })
+  })
+})
+
+describe('JobDetailPage assessment panels', () => {
+  it('shows advisory Eligibility and separate Preferences cards beside the Job', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: matchBody }))
+
+    renderJob()
+
+    // The loading placeholder is also named Eligibility, so wait for the loaded advisory text first.
+    await screen.findByText('Advisory. Not legal advice or a hiring decision.')
+    const eligibility = screen.getByRole('region', { name: 'Eligibility' })
+    expect(within(eligibility).getByText('Advisory. Not legal advice or a hiring decision.')).toBeInTheDocument()
+    const preferences = screen.getByRole('region', { name: 'Preferences' })
+    expect(within(preferences).getByText('For your information only. Preferences never count for or against a job.')).toBeInTheDocument()
+  })
+
+  it('keeps the attempts area usable when the match fails', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ status: 500, body: { code: 'INTERNAL' } }))
+
+    renderJob()
+
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Original text' })).toBeInTheDocument()
+  })
+})
+
 describe('JobDetailPage original text', () => {
   it('shows the saved original text line for line, with no markup interpreted', async () => {
     const api = installMockApi()

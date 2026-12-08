@@ -13,6 +13,7 @@ export interface JobRowVm {
   salary: { min: number | null; max: number | null } | null
   deadline: string | null
   status: string
+  eligibility: { conflictCount: number; unknownCount: number; assessmentDate: string } | null
 }
 
 export interface JobRequirementVm {
@@ -58,7 +59,20 @@ export function toJobRowVm(job: JobSummary): JobRowVm {
     salary: salaryOf(job.salaryMinHkdMonthly, job.salaryMaxHkdMonthly),
     deadline: job.deadline ?? null,
     status: job.status,
+    eligibility: eligibilityOf(job),
   }
+}
+
+// Counts from the server's list summary. Absent on older responses, so the cell then shows nothing.
+function eligibilityOf(job: JobSummary): JobRowVm['eligibility'] {
+  const summary = (
+    job as JobSummary & {
+      eligibilitySummary?: { conflictCount: number; unknownCount: number; assessmentDate: string }
+    }
+  ).eligibilitySummary
+  return summary
+    ? { conflictCount: summary.conflictCount, unknownCount: summary.unknownCount, assessmentDate: summary.assessmentDate }
+    : null
 }
 
 export function toJobDetailVm(job: Job): JobDetailVm {

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import type { ProblemBody } from '../../api/problem'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { useT } from '../../i18n/useT'
+import { AssessmentPanels } from '../matching/AssessmentPanels'
 import { toJobDetailVm } from './jobVm'
 import { FieldList } from './FieldList'
 import { JobAttempts } from './JobAttempts'
@@ -89,6 +90,7 @@ export function JobDetailPage() {
         <div className="job-details">
           <FieldList job={job.data} />
           <RequirementsEditor job={job.data} />
+          <AssessmentPanels job={job.data} />
           <JobAttempts job={job.data} />
         </div>
       </div>
