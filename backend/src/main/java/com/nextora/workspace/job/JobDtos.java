@@ -75,6 +75,7 @@ public final class JobDtos {
             String dateTo,
             String degreeLevel,
             String referenceDate,
+            String referenceEvent,
             String quotedSentence,
             String origin) {}
 
@@ -89,4 +90,12 @@ public final class JobDtos {
     public record DuplicateCheckResponse(List<JobSummary> duplicates) {}
 
     public record RequirementsSnapshot(long revision, List<JobRequirementView> requirements) {}
+
+    public record JobAssessmentSnapshot(
+            JobSummary summary,
+            String rawText,
+            List<LanguageRequirementView> languageRequirements,
+            List<WorkRightsRestrictionView> workRightsRestrictions,
+            List<GraduationConditionView> graduationConditions,
+            List<ExperienceCapView> experienceCaps) {}
 }

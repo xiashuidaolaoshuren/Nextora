@@ -34,13 +34,13 @@ paths:
       operationId: listJobs
       responses:
         '200':
-          description: Job summaries
+          description: Job summaries with live eligibility summaries
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/JobSummary'
+                  $ref: '#/components/schemas/JobListEntry'
         default:
           $ref: '#/components/responses/Problem'
     post:
@@ -150,6 +150,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs/{id}/match:
+    get:
+      operationId: getJobMatch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Live advisory eligibility and preference match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchView'
         default:
           $ref: '#/components/responses/Problem'
   /applications:
@@ -354,6 +373,53 @@ paths:
                   $ref: '#/components/schemas/ApplicationEvent'
         default:
           $ref: '#/components/responses/Problem'
+  /profile:
+    get:
+      operationId: getProfile
+      responses:
+        '200':
+          description: Candidate Profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchProfileRequest'
+      responses:
+        '200':
+          description: Updated Candidate Profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        default:
+          $ref: '#/components/responses/Problem'
+  /profile/work-rights-statement:
+    post:
+      operationId: applyWorkRightsStatement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyWorkRightsStatementRequest'
+      responses:
+        '200':
+          description: Candidate Profile after applying the statement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
   responses:
     Problem:
@@ -495,15 +561,15 @@ components:
             workRightsRestrictions:
               type: array
               items:
-                type: object
+                $ref: '#/components/schemas/WorkRightsRestriction'
             graduationConditions:
               type: array
               items:
-                type: object
+                $ref: '#/components/schemas/GraduationCondition'
             experienceCaps:
               type: array
               items:
-                type: object
+                $ref: '#/components/schemas/ExperienceCap'
             requirements:
               type: array
               items:
@@ -568,19 +634,19 @@ components:
         languageRequirements:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/LanguageRequirementInput'
         workRightsRestrictions:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/WorkRightsRestrictionInput'
         graduationConditions:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/GraduationConditionInput'
         experienceCaps:
           type: array
           items:
-            type: object
+            $ref: '#/components/schemas/ExperienceCapInput'
         requirements:
           type: array
           items:
@@ -634,17 +700,17 @@ components:
           type: array
           nullable: true
           items:
-            type: object
+            $ref: '#/components/schemas/WorkRightsRestrictionInput'
         graduationConditions:
           type: array
           nullable: true
           items:
-            type: object
+            $ref: '#/components/schemas/GraduationConditionInput'
         experienceCaps:
           type: array
           nullable: true
           items:
-            type: object
+            $ref: '#/components/schemas/ExperienceCapInput'
         requirements:
           type: array
           nullable: true
@@ -679,6 +745,263 @@ components:
         quotedSentence:
           type: string
           nullable: true
+    WorkRightsRestrictionInput:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - permanent_residency
+            - work_permission
+            - sponsorship_to_start
+            - no_sponsorship_now_or_future
+        timing:
+          type: string
+          nullable: true
+        quotedSentence:
+          type: string
+          nullable: true
+    WorkRightsRestriction:
+      allOf:
+        - $ref: '#/components/schemas/WorkRightsRestrictionInput'
+        - type: object
+          required:
+            - id
+            - origin
+          properties:
+            id:
+              type: string
+              format: uuid
+            origin:
+              type: string
+    GraduationConditionInput:
+      type: object
+      required:
+        - acceptsExpected
+        - windowKind
+      properties:
+        acceptsExpected:
+          type: boolean
+        windowKind:
+          type: string
+          enum:
+            - relative
+            - cohort
+            - date_range
+        relativeMonths:
+          type: integer
+          nullable: true
+        cohortYear:
+          type: integer
+          nullable: true
+        dateFrom:
+          type: string
+          format: date
+          nullable: true
+        dateTo:
+          type: string
+          format: date
+          nullable: true
+        degreeLevel:
+          type: string
+          nullable: true
+          enum:
+            - associate
+            - bachelor
+            - master
+            - doctorate
+        referenceDate:
+          type: string
+          format: date
+          nullable: true
+        referenceEvent:
+          type: string
+          nullable: true
+        quotedSentence:
+          type: string
+          nullable: true
+    GraduationCondition:
+      allOf:
+        - $ref: '#/components/schemas/GraduationConditionInput'
+        - type: object
+          required:
+            - id
+            - origin
+          properties:
+            id:
+              type: string
+              format: uuid
+            origin:
+              type: string
+    ExperienceCapInput:
+      type: object
+      required:
+        - maxMonths
+      properties:
+        maxMonths:
+          type: integer
+          minimum: 0
+        scope:
+          type: string
+          nullable: true
+        quotedSentence:
+          type: string
+          nullable: true
+    ExperienceCap:
+      allOf:
+        - $ref: '#/components/schemas/ExperienceCapInput'
+        - type: object
+          required:
+            - id
+            - origin
+          properties:
+            id:
+              type: string
+              format: uuid
+            origin:
+              type: string
+    EligibilitySummary:
+      type: object
+      description: Counts of the Eligibility check rows in the Job's Match view, including one "not stated" row per family the Job does not mention. Counts are not limited to four.
+      required:
+        - conflictCount
+        - unknownCount
+        - rulesVersion
+        - assessmentDate
+      properties:
+        conflictCount:
+          type: integer
+          description: Number of Eligibility rows whose status is "fail".
+        unknownCount:
+          type: integer
+          description: Number of Eligibility rows whose status is "unknown".
+        rulesVersion:
+          type: string
+        assessmentDate:
+          type: string
+          format: date
+    JobListEntry:
+      allOf:
+        - $ref: '#/components/schemas/JobSummary'
+        - type: object
+          required:
+            - eligibilitySummary
+          properties:
+            eligibilitySummary:
+              $ref: '#/components/schemas/EligibilitySummary'
+    MatchView:
+      type: object
+      required:
+        - jobId
+        - rulesVersion
+        - assessedAt
+        - assessmentDate
+        - eligibility
+        - preferences
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        rulesVersion:
+          type: string
+        assessedAt:
+          type: string
+          format: date-time
+        assessmentDate:
+          type: string
+          format: date
+        eligibility:
+          type: array
+          description: One row per stated Job condition, in family order. A family with no stated condition contributes one "JOB_CONDITION_NOT_STATED" row. Rows sharing a dimension are independent.
+          items:
+            $ref: '#/components/schemas/EligibilityCheck'
+        preferences:
+          type: array
+          items:
+            $ref: '#/components/schemas/PreferenceComparison'
+    EligibilityCheck:
+      type: object
+      required:
+        - dimension
+        - status
+        - reasonCode
+      properties:
+        dimension:
+          type: string
+          enum:
+            - work_rights
+            - language
+            - graduation
+            - experience_cap
+        status:
+          type: string
+          enum:
+            - pass
+            - fail
+            - unknown
+        reasonCode:
+          type: string
+        profileField:
+          type: string
+        conditionId:
+          type: string
+          format: uuid
+        sourceOrigin:
+          type: string
+          enum:
+            - manual
+            - user_edited
+            - extracted
+        quoteStatus:
+          type: string
+          enum:
+            - verified
+            - unverified
+            - none
+            - not_applicable
+        basis:
+          type: string
+          enum:
+            - job_date
+            - job_event
+            - assessment_date
+            - unresolved_event
+        referenceDate:
+          type: string
+          format: date
+        referenceEvent:
+          type: string
+        jobValue: {}
+        profileValue: {}
+    PreferenceComparison:
+      type: object
+      required:
+        - dimension
+        - status
+        - reasonCode
+      properties:
+        dimension:
+          type: string
+          enum:
+            - district
+            - work_mode
+            - salary
+            - employment_type
+            - desired_level
+        status:
+          type: string
+          enum:
+            - match
+            - mismatch
+            - unknown
+        reasonCode:
+          type: string
+        profileField:
+          type: string
+        jobValue: {}
+        profileValue: {}
     PatchJobFields:
       type: object
       properties:
@@ -953,3 +1276,262 @@ components:
         statusRevision:
           type: integer
           format: int64
+    Profile:
+      type: object
+      description: 'Candidate Profile. A null fact means Not sure or unknown, never No. Lists are empty when unset.'
+      properties:
+        hongKongPermanentResident:
+          type: boolean
+          nullable: true
+        workPermission:
+          type: string
+          nullable: true
+          enum:
+            - 'yes'
+            - 'yes_with_restrictions'
+            - 'no'
+        sponsorshipToStart:
+          type: boolean
+          nullable: true
+        visaStatus:
+          type: string
+          nullable: true
+        permissionValidUntil:
+          type: string
+          format: date
+          nullable: true
+        restrictionNotes:
+          type: string
+          nullable: true
+        graduationDates:
+          type: array
+          items:
+            $ref: '#/components/schemas/GraduationDate'
+        fullTimeExperienceMonths:
+          type: integer
+          nullable: true
+        languages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanguageAbility'
+        preferredDistricts:
+          type: array
+          items:
+            type: string
+        workModes:
+          type: array
+          items:
+            type: string
+            enum:
+              - onsite
+              - hybrid
+              - remote
+        preferredEmploymentTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - full_time
+              - part_time
+              - contract
+              - temporary
+              - internship
+        targetRoles:
+          type: array
+          items:
+            type: string
+        desiredLevel:
+          type: string
+          nullable: true
+          enum:
+            - entry
+            - junior
+            - mid
+            - senior
+            - lead
+        salaryFloorHkdMonthly:
+          type: integer
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    GraduationDate:
+      type: object
+      required:
+        - degreeLevel
+        - status
+        - year
+        - month
+      properties:
+        degreeLevel:
+          type: string
+          enum:
+            - associate
+            - bachelor
+            - master
+            - doctorate
+        status:
+          type: string
+          enum:
+            - completed
+            - expected
+        year:
+          type: integer
+        month:
+          type: integer
+        day:
+          type: integer
+          nullable: true
+    LanguageAbility:
+      type: object
+      required:
+        - language
+        - level
+      properties:
+        language:
+          type: string
+        level:
+          type: string
+          enum:
+            - none
+            - basic
+            - conversational
+            - proficient
+            - fluent
+    PatchProfileRequest:
+      type: object
+      description: >-
+        Omitted properties are unchanged; an explicit null clears a fact to unknown/Not sure.
+        Lists are replaced wholesale, and an explicit null clears a list.
+      properties:
+        hongKongPermanentResident:
+          type: boolean
+          nullable: true
+        workPermission:
+          type: string
+          nullable: true
+          enum:
+            - 'yes'
+            - 'yes_with_restrictions'
+            - 'no'
+        sponsorshipToStart:
+          type: boolean
+          nullable: true
+        visaStatus:
+          type: string
+          nullable: true
+        permissionValidUntil:
+          type: string
+          format: date
+          nullable: true
+        restrictionNotes:
+          type: string
+          nullable: true
+        graduationDates:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required:
+              - degreeLevel
+              - status
+              - year
+              - month
+            properties:
+              degreeLevel:
+                type: string
+                enum:
+                  - associate
+                  - bachelor
+                  - master
+                  - doctorate
+              status:
+                type: string
+                enum:
+                  - completed
+                  - expected
+              year:
+                type: integer
+              month:
+                type: integer
+              day:
+                type: integer
+                nullable: true
+        fullTimeExperienceMonths:
+          type: integer
+          nullable: true
+        languages:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required:
+              - language
+              - level
+            properties:
+              language:
+                type: string
+              level:
+                type: string
+                enum:
+                  - none
+                  - basic
+                  - conversational
+                  - proficient
+                  - fluent
+        preferredDistricts:
+          type: array
+          nullable: true
+          items:
+            type: string
+        workModes:
+          type: array
+          nullable: true
+          items:
+            type: string
+            enum:
+              - onsite
+              - hybrid
+              - remote
+        preferredEmploymentTypes:
+          type: array
+          nullable: true
+          items:
+            type: string
+            enum:
+              - full_time
+              - part_time
+              - contract
+              - temporary
+              - internship
+        targetRoles:
+          type: array
+          nullable: true
+          items:
+            type: string
+        salaryFloorHkdMonthly:
+          type: integer
+          nullable: true
+        desiredLevel:
+          type: string
+          nullable: true
+          enum:
+            - entry
+            - junior
+            - mid
+            - senior
+            - lead
+    ApplyWorkRightsStatementRequest:
+      type: object
+      description: Applies only the facts the chosen statement's wording states outright; other facts are untouched.
+      required:
+        - statementId
+      properties:
+        statementId:
+          type: string
+          enum:
+            - hk_permanent_resident
+            - non_resident_with_work_permission
+            - non_resident_needs_sponsorship
+            - other_or_not_sure

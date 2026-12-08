@@ -25,6 +25,7 @@ public record CreateJobRequest(
             String dateTo,
             String degreeLevel,
             String referenceDate,
+            String referenceEvent,
             String quotedSentence) {}
 
     public record ExperienceCapInput(Integer maxMonths, String scope, String quotedSentence) {}

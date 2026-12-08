@@ -31,6 +31,9 @@ const FIELD_ERROR_MESSAGE_IDS = {
   INVALID_URL: 'errors.field.invalidUrl',
   UNSUPPORTED_VALUE: 'errors.field.unsupported',
   LESS_THAN_MIN: 'errors.field.lessThanMin',
+  INVALID_DATE: 'errors.field.invalidDate',
+  DUPLICATE: 'errors.field.duplicate',
+  READ_ONLY: 'errors.field.readOnly',
 } as const satisfies Record<string, MessageId>
 
 // Field codes the backend sends with a validation failure. Unknown codes fall back to the generic message.

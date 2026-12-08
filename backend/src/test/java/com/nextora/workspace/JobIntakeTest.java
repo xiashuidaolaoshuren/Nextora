@@ -152,4 +152,141 @@ class JobIntakeTest {
         assertThat(job.get("requirementsRevision").asLong()).isEqualTo(rev);
     }
 
+    @Test
+    void manualTypedConditionsRoundTripOnCreate() throws Exception {
+        String create =
+                """
+                {
+                  "fields": {"title": "Grad Analyst"},
+                  "workRightsRestrictions": [
+                    {"kind": "work_permission", "timing": "current"}
+                  ],
+                  "graduationConditions": [
+                    {"acceptsExpected": true, "windowKind": "cohort", "cohortYear": 2026, "degreeLevel": "bachelor"}
+                  ],
+                  "experienceCaps": [
+                    {"maxMonths": 24, "scope": "total_full_time"}
+                  ]
+                }
+                """;
+        String c = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).body(create).retrieve().toEntity(String.class).getBody();
+        JsonNode createdJob = objectMapper.readTree(c).get("job");
+        UUID id = UUID.fromString(createdJob.get("id").asString());
+        String g = client().get().uri("/api/v1/jobs/" + id).retrieve().toEntity(String.class).getBody();
+        JsonNode job = objectMapper.readTree(g);
+
+        assertThat(job.get("workRightsRestrictions")).hasSize(1);
+        assertThat(job.get("workRightsRestrictions").get(0).get("kind").asString()).isEqualTo("work_permission");
+        assertThat(job.get("workRightsRestrictions").get(0).get("timing").asString()).isEqualTo("current");
+        assertThat(job.get("workRightsRestrictions").get(0).get("origin").asString()).isEqualTo("manual");
+        assertThat(job.get("workRightsRestrictions").get(0).hasNonNull("id")).isTrue();
+
+        assertThat(job.get("graduationConditions")).hasSize(1);
+        assertThat(job.get("graduationConditions").get(0).get("acceptsExpected").asBoolean()).isTrue();
+        assertThat(job.get("graduationConditions").get(0).get("windowKind").asString()).isEqualTo("cohort");
+        assertThat(job.get("graduationConditions").get(0).get("cohortYear").asInt()).isEqualTo(2026);
+        assertThat(job.get("graduationConditions").get(0).get("degreeLevel").asString()).isEqualTo("bachelor");
+        assertThat(job.get("graduationConditions").get(0).get("origin").asString()).isEqualTo("manual");
+        assertThat(job.get("graduationConditions").get(0).hasNonNull("id")).isTrue();
+
+        assertThat(job.get("experienceCaps")).hasSize(1);
+        assertThat(job.get("experienceCaps").get(0).get("maxMonths").asInt()).isEqualTo(24);
+        assertThat(job.get("experienceCaps").get(0).get("scope").asString()).isEqualTo("total_full_time");
+        assertThat(job.get("experienceCaps").get(0).get("origin").asString()).isEqualTo("manual");
+        assertThat(job.get("experienceCaps").get(0).hasNonNull("id")).isTrue();
+    }
+
+    @Test
+    void patchReplacesClearsAndPreservesTypedConditions() throws Exception {
+        String create =
+                """
+                {
+                  "fields": {"title": "Grad Analyst"},
+                  "workRightsRestrictions": [
+                    {"kind": "work_permission", "timing": "current"}
+                  ],
+                  "graduationConditions": [
+                    {"acceptsExpected": true, "windowKind": "cohort", "cohortYear": 2026}
+                  ],
+                  "experienceCaps": [
+                    {"maxMonths": 24, "scope": "total_full_time"}
+                  ]
+                }
+                """;
+        String c = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).body(create).retrieve().toEntity(String.class).getBody();
+        UUID id = UUID.fromString(objectMapper.readTree(c).get("job").get("id").asString());
+
+        // 1. Replace workRightsRestrictions, clear graduationConditions with null, omit experienceCaps (preserve)
+        String patch1 =
+                """
+                {
+                  "workRightsRestrictions": [
+                    {"kind": "permanent_residency"}
+                  ],
+                  "graduationConditions": null
+                }
+                """;
+        String p1 = client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON).body(patch1).retrieve().toEntity(String.class).getBody();
+        JsonNode j1 = objectMapper.readTree(p1);
+        assertThat(j1.get("workRightsRestrictions")).hasSize(1);
+        assertThat(j1.get("workRightsRestrictions").get(0).get("kind").asString()).isEqualTo("permanent_residency");
+        assertThat(j1.get("graduationConditions")).isEmpty();
+        assertThat(j1.get("experienceCaps")).hasSize(1);
+        assertThat(j1.get("experienceCaps").get(0).get("maxMonths").asInt()).isEqualTo(24);
+
+        // 2. Clear experienceCaps with empty array []
+        String patch2 = "{\"experienceCaps\":[]}";
+        String p2 = client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON).body(patch2).retrieve().toEntity(String.class).getBody();
+        JsonNode j2 = objectMapper.readTree(p2);
+        assertThat(j2.get("workRightsRestrictions")).hasSize(1);
+        assertThat(j2.get("experienceCaps")).isEmpty();
+    }
+
+    @Test
+    void invalidTypedConditionsReturnCoded400WithoutPartialEdit() throws Exception {
+        // Create invalid graduationConditions (cohort missing cohortYear), invalid experienceCap (negative), invalid workRights (missing kind)
+        assertValidation("{\"workRightsRestrictions\":[{}]}");
+        assertValidation("{\"graduationConditions\":[{\"acceptsExpected\":true,\"windowKind\":\"cohort\"}]}");
+        assertValidation("{\"graduationConditions\":[{\"acceptsExpected\":true,\"windowKind\":\"date_range\",\"dateFrom\":\"2026-06-01\",\"dateTo\":\"2026-01-01\"}]}");
+        assertValidation("{\"graduationConditions\":[{\"acceptsExpected\":true,\"windowKind\":\"relative\",\"relativeMonths\":12,\"referenceDate\":\"not-a-date\"}]}");
+        assertValidation("{\"experienceCaps\":[{\"maxMonths\":-1}]}");
+
+        // Create a valid job, then send a PATCH with a valid scalar change + invalid typed condition -> 400 and no partial edit
+        String c = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"fields\":{\"title\":\"Original\"}}").retrieve().toEntity(String.class).getBody();
+        UUID id = UUID.fromString(objectMapper.readTree(c).get("job").get("id").asString());
+
+        assertThatThrownBy(() -> client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON)
+                .body("{\"fields\":{\"title\":\"Changed\"},\"experienceCaps\":[{\"maxMonths\":-5}]}")
+                .retrieve().toEntity(String.class))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> {
+                    var r = (RestClientResponseException) ex;
+                    assertThat(r.getStatusCode().value()).isEqualTo(400);
+                    assertThat(r.getResponseBodyAsString()).contains("VALIDATION_FAILED").contains("experienceCaps[0].maxMonths");
+                });
+
+        String g = client().get().uri("/api/v1/jobs/" + id).retrieve().toEntity(String.class).getBody();
+        assertThat(objectMapper.readTree(g).get("title").asString()).isEqualTo("Original");
+    }
+
+    @Test
+    void referenceEventRoundTripsOnGraduationCondition() throws Exception {
+        String create =
+                """
+                {
+                  "fields": {"title": "Grad Analyst"},
+                  "graduationConditions": [
+                    {"acceptsExpected": false, "windowKind": "relative", "relativeMonths": 12, "referenceEvent": "application_deadline"}
+                  ]
+                }
+                """;
+        String c = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).body(create).retrieve().toEntity(String.class).getBody();
+        UUID id = UUID.fromString(objectMapper.readTree(c).get("job").get("id").asString());
+        String g = client().get().uri("/api/v1/jobs/" + id).retrieve().toEntity(String.class).getBody();
+        JsonNode grad = objectMapper.readTree(g).get("graduationConditions").get(0);
+        assertThat(grad.hasNonNull("referenceEvent")).isTrue();
+        assertThat(grad.get("referenceEvent").asString()).isEqualTo("application_deadline");
+    }
+
 }

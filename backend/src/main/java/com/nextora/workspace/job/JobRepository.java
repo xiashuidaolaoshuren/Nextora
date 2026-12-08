@@ -65,6 +65,123 @@ public class JobRepository {
                 .list();
     }
 
+    List<JobAssessmentSnapshot> listAssessmentSnapshots(UUID userId) {
+        record JobRow(JobSummary summary, String rawText) {}
+        List<JobRow> rows = jdbc.sql(
+                        """
+                                SELECT id, title, hiring_company, poster_name, poster_type, district, work_mode,
+                                       salary_min_hkd_monthly, salary_max_hkd_monthly, deadline, employment_type,
+                                       experience_level, status, created_at, updated_at,
+                                       CASE WHEN EXISTS (
+                                                SELECT 1 FROM job_language_requirement c WHERE c.user_id = job.user_id AND c.job_id = job.id AND c.origin NOT IN ('manual', 'user_edited')
+                                            ) OR EXISTS (
+                                                SELECT 1 FROM job_work_rights_restriction c WHERE c.user_id = job.user_id AND c.job_id = job.id AND c.origin NOT IN ('manual', 'user_edited')
+                                            ) OR EXISTS (
+                                                SELECT 1 FROM job_graduation_condition c WHERE c.user_id = job.user_id AND c.job_id = job.id AND c.origin NOT IN ('manual', 'user_edited')
+                                            ) OR EXISTS (
+                                                SELECT 1 FROM job_experience_cap c WHERE c.user_id = job.user_id AND c.job_id = job.id AND c.origin NOT IN ('manual', 'user_edited')
+                                            )
+                                            THEN raw_text ELSE NULL END AS cond_raw_text
+                                FROM job WHERE user_id = :u
+                                ORDER BY created_at DESC, id DESC
+                                """)
+                .param("u", userId)
+                .query((rs, rowNum) -> new JobRow(toSummary(rs), rs.getString("cond_raw_text")))
+                .list();
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, List<LanguageRequirementView>> langsByJob = new LinkedHashMap<>();
+        jdbc.sql(
+                        """
+                                SELECT job_id, id, language, level, quoted_sentence, origin
+                                FROM job_language_requirement WHERE user_id = :u ORDER BY job_id, position
+                                """)
+                .param("u", userId)
+                .query(rs -> {
+                    UUID jid = (UUID) rs.getObject("job_id");
+                    langsByJob.computeIfAbsent(jid, k -> new ArrayList<>()).add(new LanguageRequirementView(
+                            (UUID) rs.getObject("id"),
+                            rs.getString("language"),
+                            rs.getString("level"),
+                            rs.getString("quoted_sentence"),
+                            rs.getString("origin")));
+                });
+
+        Map<UUID, List<WorkRightsRestrictionView>> wrByJob = new LinkedHashMap<>();
+        jdbc.sql(
+                        """
+                                SELECT job_id, id, kind, timing, quoted_sentence, origin
+                                FROM job_work_rights_restriction WHERE user_id = :u ORDER BY job_id, position
+                                """)
+                .param("u", userId)
+                .query(rs -> {
+                    UUID jid = (UUID) rs.getObject("job_id");
+                    wrByJob.computeIfAbsent(jid, k -> new ArrayList<>()).add(new WorkRightsRestrictionView(
+                            (UUID) rs.getObject("id"),
+                            rs.getString("kind"),
+                            rs.getString("timing"),
+                            rs.getString("quoted_sentence"),
+                            rs.getString("origin")));
+                });
+
+        Map<UUID, List<GraduationConditionView>> gradByJob = new LinkedHashMap<>();
+        jdbc.sql(
+                        """
+                                SELECT job_id, id, accepts_expected, window_kind, relative_months, cohort_year, date_from, date_to,
+                                       degree_level, reference_date, reference_event, quoted_sentence, origin
+                                FROM job_graduation_condition WHERE user_id = :u ORDER BY job_id, position
+                                """)
+                .param("u", userId)
+                .query(rs -> {
+                    UUID jid = (UUID) rs.getObject("job_id");
+                    gradByJob.computeIfAbsent(jid, k -> new ArrayList<>()).add(new GraduationConditionView(
+                            (UUID) rs.getObject("id"),
+                            rs.getBoolean("accepts_expected"),
+                            rs.getString("window_kind"),
+                            (Integer) rs.getObject("relative_months"),
+                            (Integer) rs.getObject("cohort_year"),
+                            dateToString(rs.getDate("date_from")),
+                            dateToString(rs.getDate("date_to")),
+                            rs.getString("degree_level"),
+                            dateToString(rs.getDate("reference_date")),
+                            rs.getString("reference_event"),
+                            rs.getString("quoted_sentence"),
+                            rs.getString("origin")));
+                });
+
+        Map<UUID, List<ExperienceCapView>> expByJob = new LinkedHashMap<>();
+        jdbc.sql(
+                        """
+                                SELECT job_id, id, max_months, scope, quoted_sentence, origin
+                                FROM job_experience_cap WHERE user_id = :u ORDER BY job_id, position
+                                """)
+                .param("u", userId)
+                .query(rs -> {
+                    UUID jid = (UUID) rs.getObject("job_id");
+                    expByJob.computeIfAbsent(jid, k -> new ArrayList<>()).add(new ExperienceCapView(
+                            (UUID) rs.getObject("id"),
+                            rs.getInt("max_months"),
+                            rs.getString("scope"),
+                            rs.getString("quoted_sentence"),
+                            rs.getString("origin")));
+                });
+
+        List<JobAssessmentSnapshot> result = new ArrayList<>(rows.size());
+        for (JobRow row : rows) {
+            UUID jid = row.summary().id();
+            result.add(new JobAssessmentSnapshot(
+                    row.summary(),
+                    row.rawText(),
+                    langsByJob.getOrDefault(jid, List.of()),
+                    wrByJob.getOrDefault(jid, List.of()),
+                    gradByJob.getOrDefault(jid, List.of()),
+                    expByJob.getOrDefault(jid, List.of())));
+        }
+        return result;
+    }
+
     List<JobSummary> findDuplicatesByKey(UUID userId, String duplicateKey, UUID excludeJobId) {
         if (duplicateKey == null) {
             return List.of();
@@ -295,6 +412,27 @@ public class JobRepository {
                 .update();
     }
 
+    void deleteWorkRightsRestrictions(UUID userId, UUID jobId) {
+        jdbc.sql("DELETE FROM job_work_rights_restriction WHERE user_id = :u AND job_id = :id")
+                .param("u", userId)
+                .param("id", jobId)
+                .update();
+    }
+
+    void deleteGraduationConditions(UUID userId, UUID jobId) {
+        jdbc.sql("DELETE FROM job_graduation_condition WHERE user_id = :u AND job_id = :id")
+                .param("u", userId)
+                .param("id", jobId)
+                .update();
+    }
+
+    void deleteExperienceCaps(UUID userId, UUID jobId) {
+        jdbc.sql("DELETE FROM job_experience_cap WHERE user_id = :u AND job_id = :id")
+                .param("u", userId)
+                .param("id", jobId)
+                .update();
+    }
+
     void insertLanguageRequirement(
             UUID userId, UUID jobId, UUID id, int pos, String language, String level, String quoted) {
         jdbc.sql(
@@ -330,6 +468,84 @@ public class JobRepository {
         int pos = 0;
         for (var r : list) {
             insertLanguageRequirement(userId, jobId, UUID.randomUUID(), pos++, r.language(), r.level(), r.quotedSentence());
+        }
+    }
+
+    void insertWorkRightsBatch(UUID userId, UUID jobId, List<CreateJobRequest.WorkRightsRestrictionInput> list) {
+        if (list == null) {
+            return;
+        }
+        int pos = 0;
+        for (var r : list) {
+            jdbc.sql(
+                            """
+                                    INSERT INTO job_work_rights_restriction
+                                    (user_id, job_id, id, position, kind, timing, quoted_sentence, origin)
+                                    VALUES (:u, :jid, :id, :pos, :kind, :timing, :q, 'manual')
+                                    """)
+                    .param("u", userId)
+                    .param("jid", jobId)
+                    .param("id", UUID.randomUUID())
+                    .param("pos", pos++)
+                    .param("kind", r.kind())
+                    .param("timing", r.timing())
+                    .param("q", r.quotedSentence())
+                    .update();
+        }
+    }
+
+    void insertGraduationBatch(UUID userId, UUID jobId, List<CreateJobRequest.GraduationConditionInput> list) {
+        if (list == null) {
+            return;
+        }
+        int pos = 0;
+        for (var r : list) {
+            jdbc.sql(
+                            """
+                                    INSERT INTO job_graduation_condition
+                                    (user_id, job_id, id, position, accepts_expected, window_kind, relative_months,
+                                     cohort_year, date_from, date_to, degree_level, reference_date, reference_event,
+                                     quoted_sentence, origin)
+                                    VALUES (:u, :jid, :id, :pos, :ae, :wk, :rm, :cy, :df, :dt, :dl, :rd, :re, :q, 'manual')
+                                    """)
+                    .param("u", userId)
+                    .param("jid", jobId)
+                    .param("id", UUID.randomUUID())
+                    .param("pos", pos++)
+                    .param("ae", Boolean.TRUE.equals(r.acceptsExpected()))
+                    .param("wk", r.windowKind())
+                    .param("rm", r.relativeMonths())
+                    .param("cy", r.cohortYear())
+                    .param("df", parseDate(r.dateFrom()))
+                    .param("dt", parseDate(r.dateTo()))
+                    .param("dl", r.degreeLevel())
+                    .param("rd", parseDate(r.referenceDate()))
+                    .param("re", r.referenceEvent())
+                    .param("q", r.quotedSentence())
+                    .update();
+        }
+    }
+
+    void insertExperienceCapBatch(UUID userId, UUID jobId, List<CreateJobRequest.ExperienceCapInput> list) {
+        if (list == null) {
+            return;
+        }
+        int pos = 0;
+        for (var r : list) {
+            jdbc.sql(
+                            """
+                                    INSERT INTO job_experience_cap
+                                    (user_id, job_id, id, position, max_months, scope, quoted_sentence, origin)
+                                    VALUES (:u, :jid, :id, :pos, :mm, :scope, :q, 'manual')
+                                    """)
+                    .param("u", userId)
+                    .param("jid", jobId)
+                    .param("id", UUID.randomUUID())
+                    .param("pos", pos++)
+                    .param("mm", r.maxMonths())
+                    .param("scope", r.scope())
+                    .param("q", r.quotedSentence())
+                    .update();
         }
     }
 
@@ -390,7 +606,7 @@ public class JobRepository {
         return jdbc.sql(
                         """
                                 SELECT id, accepts_expected, window_kind, relative_months, cohort_year, date_from, date_to,
-                                       degree_level, reference_date, quoted_sentence, origin
+                                       degree_level, reference_date, reference_event, quoted_sentence, origin
                                 FROM job_graduation_condition
                                 WHERE user_id = :u AND job_id = :id ORDER BY position
                                 """)
@@ -408,6 +624,7 @@ public class JobRepository {
                                         dateToString(rs.getDate("date_to")),
                                         rs.getString("degree_level"),
                                         dateToString(rs.getDate("reference_date")),
+                                        rs.getString("reference_event"),
                                         rs.getString("quoted_sentence"),
                                         rs.getString("origin")))
                 .list();

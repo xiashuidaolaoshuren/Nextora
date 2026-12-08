@@ -5,6 +5,8 @@
 @import "./primitives.css";
 @import "./jobs.css";
 @import "./applications.css";
+@import "./profile.css";
+@import "./matching.css";
 
 /* Tailwind is installed for later feature work; its theme reads the same tokens. */
 @theme inline {

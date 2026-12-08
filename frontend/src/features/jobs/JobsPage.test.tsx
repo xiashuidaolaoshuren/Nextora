@@ -12,6 +12,36 @@ const summary = (overrides: Record<string, unknown>) => ({
   ...overrides,
 })
 
+describe('JobsPage eligibility counts', () => {
+  const summaryWith = (id: string, conflictCount: number, unknownCount: number) =>
+    summary({
+      id,
+      title: `Job ${id}`,
+      eligibilitySummary: { conflictCount, unknownCount, rulesVersion: 'v1', assessmentDate: '2026-11-20' },
+    })
+
+  it('shows conflict and unknown counts from the list summary', async () => {
+    const api = installMockApi()
+    api.on('GET', '/jobs', () => ({ body: [summaryWith('a', 1, 2)] }))
+
+    renderAt(<JobsPage />)
+
+    const table = await screen.findByRole('table', { name: 'Jobs' })
+    expect(within(table).getByText('1 conflict')).toBeInTheDocument()
+    expect(within(table).getByText('2 unknown')).toBeInTheDocument()
+  })
+
+  it('says so when a Job has no conflicts or unknowns', async () => {
+    const api = installMockApi()
+    api.on('GET', '/jobs', () => ({ body: [summaryWith('a', 0, 0)] }))
+
+    renderAt(<JobsPage />)
+
+    const table = await screen.findByRole('table', { name: 'Jobs' })
+    expect(within(table).getByText('No conflicts or unknowns')).toBeInTheDocument()
+  })
+})
+
 describe('JobsPage list', () => {
   it('lists each saved Job with its title, company and deadline', async () => {
     const api = installMockApi()

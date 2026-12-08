@@ -84,6 +84,22 @@ export interface paths {
         patch: operations["patchJob"];
         trace?: never;
     };
+    "/jobs/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getJobMatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications": {
         parameters: {
             query?: never;
@@ -180,6 +196,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["patchProfile"];
+        trace?: never;
+    };
+    "/profile/work-rights-statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyWorkRightsStatement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -241,9 +289,9 @@ export interface components {
             requirementsRevision?: number;
             sanitizations?: components["schemas"]["SanitizationNotice"][];
             languageRequirements?: components["schemas"]["LanguageRequirement"][];
-            workRightsRestrictions?: Record<string, never>[];
-            graduationConditions?: Record<string, never>[];
-            experienceCaps?: Record<string, never>[];
+            workRightsRestrictions?: components["schemas"]["WorkRightsRestriction"][];
+            graduationConditions?: components["schemas"]["GraduationCondition"][];
+            experienceCaps?: components["schemas"]["ExperienceCap"][];
             requirements?: components["schemas"]["JobRequirement"][];
         };
         SanitizationNotice: {
@@ -270,10 +318,10 @@ export interface components {
             rawText?: string;
             sourceUrl?: string;
             fields?: components["schemas"]["JobFields"];
-            languageRequirements?: Record<string, never>[];
-            workRightsRestrictions?: Record<string, never>[];
-            graduationConditions?: Record<string, never>[];
-            experienceCaps?: Record<string, never>[];
+            languageRequirements?: components["schemas"]["LanguageRequirementInput"][];
+            workRightsRestrictions?: components["schemas"]["WorkRightsRestrictionInput"][];
+            graduationConditions?: components["schemas"]["GraduationConditionInput"][];
+            experienceCaps?: components["schemas"]["ExperienceCapInput"][];
             requirements?: {
                 text: string;
                 priority: string;
@@ -297,9 +345,9 @@ export interface components {
         PatchJobRequest: {
             fields?: components["schemas"]["PatchJobFields"];
             languageRequirements?: components["schemas"]["LanguageRequirementInput"][] | null;
-            workRightsRestrictions?: Record<string, never>[] | null;
-            graduationConditions?: Record<string, never>[] | null;
-            experienceCaps?: Record<string, never>[] | null;
+            workRightsRestrictions?: components["schemas"]["WorkRightsRestrictionInput"][] | null;
+            graduationConditions?: components["schemas"]["GraduationConditionInput"][] | null;
+            experienceCaps?: components["schemas"]["ExperienceCapInput"][] | null;
             requirements?: {
                 /** Format: uuid */
                 id?: string;
@@ -312,6 +360,105 @@ export interface components {
             /** @enum {string|null} */
             level?: "basic" | "conversational" | "proficient" | "fluent" | null;
             quotedSentence?: string | null;
+        };
+        WorkRightsRestrictionInput: {
+            /** @enum {string} */
+            kind: "permanent_residency" | "work_permission" | "sponsorship_to_start" | "no_sponsorship_now_or_future";
+            timing?: string | null;
+            quotedSentence?: string | null;
+        };
+        WorkRightsRestriction: components["schemas"]["WorkRightsRestrictionInput"] & {
+            /** Format: uuid */
+            id: string;
+            origin: string;
+        };
+        GraduationConditionInput: {
+            acceptsExpected: boolean;
+            /** @enum {string} */
+            windowKind: "relative" | "cohort" | "date_range";
+            relativeMonths?: number | null;
+            cohortYear?: number | null;
+            /** Format: date */
+            dateFrom?: string | null;
+            /** Format: date */
+            dateTo?: string | null;
+            /** @enum {string|null} */
+            degreeLevel?: "associate" | "bachelor" | "master" | "doctorate" | null;
+            /** Format: date */
+            referenceDate?: string | null;
+            referenceEvent?: string | null;
+            quotedSentence?: string | null;
+        };
+        GraduationCondition: components["schemas"]["GraduationConditionInput"] & {
+            /** Format: uuid */
+            id: string;
+            origin: string;
+        };
+        ExperienceCapInput: {
+            maxMonths: number;
+            scope?: string | null;
+            quotedSentence?: string | null;
+        };
+        ExperienceCap: components["schemas"]["ExperienceCapInput"] & {
+            /** Format: uuid */
+            id: string;
+            origin: string;
+        };
+        /** @description Counts of the Eligibility check rows in the Job's Match view, including one "not stated" row per family the Job does not mention. Counts are not limited to four. */
+        EligibilitySummary: {
+            /** @description Number of Eligibility rows whose status is "fail". */
+            conflictCount: number;
+            /** @description Number of Eligibility rows whose status is "unknown". */
+            unknownCount: number;
+            rulesVersion: string;
+            /** Format: date */
+            assessmentDate: string;
+        };
+        JobListEntry: components["schemas"]["JobSummary"] & {
+            eligibilitySummary: components["schemas"]["EligibilitySummary"];
+        };
+        MatchView: {
+            /** Format: uuid */
+            jobId: string;
+            rulesVersion: string;
+            /** Format: date-time */
+            assessedAt: string;
+            /** Format: date */
+            assessmentDate: string;
+            /** @description One row per stated Job condition, in family order. A family with no stated condition contributes one "JOB_CONDITION_NOT_STATED" row. Rows sharing a dimension are independent. */
+            eligibility: components["schemas"]["EligibilityCheck"][];
+            preferences: components["schemas"]["PreferenceComparison"][];
+        };
+        EligibilityCheck: {
+            /** @enum {string} */
+            dimension: "work_rights" | "language" | "graduation" | "experience_cap";
+            /** @enum {string} */
+            status: "pass" | "fail" | "unknown";
+            reasonCode: string;
+            profileField?: string;
+            /** Format: uuid */
+            conditionId?: string;
+            /** @enum {string} */
+            sourceOrigin?: "manual" | "user_edited" | "extracted";
+            /** @enum {string} */
+            quoteStatus?: "verified" | "unverified" | "none" | "not_applicable";
+            /** @enum {string} */
+            basis?: "job_date" | "job_event" | "assessment_date" | "unresolved_event";
+            /** Format: date */
+            referenceDate?: string;
+            referenceEvent?: string;
+            jobValue?: unknown;
+            profileValue?: unknown;
+        };
+        PreferenceComparison: {
+            /** @enum {string} */
+            dimension: "district" | "work_mode" | "salary" | "employment_type" | "desired_level";
+            /** @enum {string} */
+            status: "match" | "mismatch" | "unknown";
+            reasonCode: string;
+            profileField?: string;
+            jobValue?: unknown;
+            profileValue?: unknown;
         };
         PatchJobFields: {
             title?: string | null;
@@ -426,6 +573,81 @@ export interface components {
             /** Format: int64 */
             statusRevision: number;
         };
+        /** @description Candidate Profile. A null fact means Not sure or unknown, never No. Lists are empty when unset. */
+        Profile: {
+            hongKongPermanentResident?: boolean | null;
+            /** @enum {string|null} */
+            workPermission?: "yes" | "yes_with_restrictions" | "no" | null;
+            sponsorshipToStart?: boolean | null;
+            visaStatus?: string | null;
+            /** Format: date */
+            permissionValidUntil?: string | null;
+            restrictionNotes?: string | null;
+            graduationDates?: components["schemas"]["GraduationDate"][];
+            fullTimeExperienceMonths?: number | null;
+            languages?: components["schemas"]["LanguageAbility"][];
+            preferredDistricts?: string[];
+            workModes?: ("onsite" | "hybrid" | "remote")[];
+            preferredEmploymentTypes?: ("full_time" | "part_time" | "contract" | "temporary" | "internship")[];
+            targetRoles?: string[];
+            /** @enum {string|null} */
+            desiredLevel?: "entry" | "junior" | "mid" | "senior" | "lead" | null;
+            salaryFloorHkdMonthly?: number | null;
+            /** Format: date-time */
+            updatedAt?: string | null;
+        };
+        GraduationDate: {
+            /** @enum {string} */
+            degreeLevel: "associate" | "bachelor" | "master" | "doctorate";
+            /** @enum {string} */
+            status: "completed" | "expected";
+            year: number;
+            month: number;
+            day?: number | null;
+        };
+        LanguageAbility: {
+            language: string;
+            /** @enum {string} */
+            level: "none" | "basic" | "conversational" | "proficient" | "fluent";
+        };
+        /** @description Omitted properties are unchanged; an explicit null clears a fact to unknown/Not sure. Lists are replaced wholesale, and an explicit null clears a list. */
+        PatchProfileRequest: {
+            hongKongPermanentResident?: boolean | null;
+            /** @enum {string|null} */
+            workPermission?: "yes" | "yes_with_restrictions" | "no" | null;
+            sponsorshipToStart?: boolean | null;
+            visaStatus?: string | null;
+            /** Format: date */
+            permissionValidUntil?: string | null;
+            restrictionNotes?: string | null;
+            graduationDates?: {
+                /** @enum {string} */
+                degreeLevel: "associate" | "bachelor" | "master" | "doctorate";
+                /** @enum {string} */
+                status: "completed" | "expected";
+                year: number;
+                month: number;
+                day?: number | null;
+            }[] | null;
+            fullTimeExperienceMonths?: number | null;
+            languages?: {
+                language: string;
+                /** @enum {string} */
+                level: "none" | "basic" | "conversational" | "proficient" | "fluent";
+            }[] | null;
+            preferredDistricts?: string[] | null;
+            workModes?: ("onsite" | "hybrid" | "remote")[] | null;
+            preferredEmploymentTypes?: ("full_time" | "part_time" | "contract" | "temporary" | "internship")[] | null;
+            targetRoles?: string[] | null;
+            salaryFloorHkdMonthly?: number | null;
+            /** @enum {string|null} */
+            desiredLevel?: "entry" | "junior" | "mid" | "senior" | "lead" | null;
+        };
+        /** @description Applies only the facts the chosen statement's wording states outright; other facts are untouched. */
+        ApplyWorkRightsStatementRequest: {
+            /** @enum {string} */
+            statementId: "hk_permanent_resident" | "non_resident_with_work_permission" | "non_resident_needs_sponsorship" | "other_or_not_sure";
+        };
     };
     responses: {
         /** @description Problem Details with a machine-readable code */
@@ -496,13 +718,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Job summaries */
+            /** @description Job summaries with live eligibility summaries */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JobSummary"][];
+                    "application/json": components["schemas"]["JobListEntry"][];
                 };
             };
             default: components["responses"]["Problem"];
@@ -636,6 +858,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getJobMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live advisory eligibility and preference match */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchView"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -857,6 +1102,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationEvent"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Candidate Profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    patchProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated Candidate Profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyWorkRightsStatement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyWorkRightsStatementRequest"];
+            };
+        };
+        responses: {
+            /** @description Candidate Profile after applying the statement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
                 };
             };
             default: components["responses"]["Problem"];

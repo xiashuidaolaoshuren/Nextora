@@ -128,7 +128,6 @@ describe('App navigation', () => {
     for (const [path, title, description, mount] of [
       ['/evidence', 'evidence', 'evidence', 'evidence'],
       ['/cvs', 'cvs', 'cvs', 'cvs'],
-      ['/profile', 'profile', 'profile', 'profile'],
     ] as const) {
       const view = renderAt(path)
       expect(
