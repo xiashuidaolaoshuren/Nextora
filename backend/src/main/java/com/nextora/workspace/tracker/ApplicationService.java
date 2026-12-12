@@ -3,6 +3,7 @@ package com.nextora.workspace.tracker;
 import com.nextora.workspace.common.CurrentUser;
 import com.nextora.workspace.common.OwnerWorkGate;
 import com.nextora.workspace.common.api.ResourceNotFoundException;
+import com.nextora.workspace.cv.CvService;
 import com.nextora.workspace.job.JobDtos.JobSummary;
 import com.nextora.workspace.job.JobService;
 import org.springframework.stereotype.Service;
@@ -21,16 +22,19 @@ public class ApplicationService {
     private final OwnerWorkGate ownerWorkGate;
     private final ApplicationRepository repository;
     private final JobService jobs;
+    private final CvService cvs;
 
     public ApplicationService(
             CurrentUser currentUser,
             OwnerWorkGate ownerWorkGate,
             ApplicationRepository repository,
-            JobService jobs) {
+            JobService jobs,
+            CvService cvs) {
         this.currentUser = currentUser;
         this.ownerWorkGate = ownerWorkGate;
         this.repository = repository;
         this.jobs = jobs;
+        this.cvs = cvs;
     }
 
     public ApplicationView create(CreateApplicationRequest request) {
@@ -38,7 +42,8 @@ public class ApplicationService {
         UUID id = UUID.randomUUID();
         return ownerWorkGate.inOwnerTransaction(() -> {
             JobSummary job = jobs.summary(request.jobId()).orElseThrow(ResourceNotFoundException::new);
-            repository.insert(userId, id, request.jobId(), request.deadline(), request.notes());
+            UUID pin = request.submittedCvVersionId() == null ? null : cvs.getSelectableVersion(request.submittedCvVersionId());
+            repository.insert(userId, id, request.jobId(), request.deadline(), request.notes(), pin);
             return repository.find(userId, id, job).orElseThrow();
         });
     }
@@ -73,7 +78,12 @@ public class ApplicationService {
             String deadline =
                     request.deadline().isDefined() ? request.deadline().value() : current.deadline();
             String notes = request.notes().isDefined() ? request.notes().value() : current.notes();
-            repository.updateMetadata(userId, applicationId, deadline, notes);
+            UUID pin = current.submittedCvVersionId();
+            if (request.submittedCvVersionId().isDefined()) {
+                UUID requested = request.submittedCvVersionId().value();
+                pin = requested == null ? null : cvs.getSelectableVersion(requested);
+            }
+            repository.updateMetadata(userId, applicationId, deadline, notes, pin);
             UUID jobId = repository.findJobId(userId, applicationId).orElseThrow();
             JobSummary job = jobs.summary(jobId).orElseThrow();
             return repository.find(userId, applicationId, job).orElseThrow();

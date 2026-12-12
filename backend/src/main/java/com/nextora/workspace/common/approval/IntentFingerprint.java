@@ -26,6 +26,10 @@ public final class IntentFingerprint {
         return sha256("v1|job_remove|" + jobId + "|" + actionId);
     }
 
+    public static String cvDelete(UUID cvId, UUID actionId) {
+        return sha256("v1|cv_delete|" + cvId + "|" + actionId);
+    }
+
     private static String sha256(String canonical) {
         try {
             return HexFormat.of()

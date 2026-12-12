@@ -20,6 +20,7 @@
   <properties>
     <java.version>25</java.version>
     <testcontainers.version>1.21.3</testcontainers.version>
+    <tika.version>3.3.3</tika.version>
   </properties>
 
   <dependencies>
@@ -47,6 +48,21 @@
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.tika</groupId>
+      <artifactId>tika-core</artifactId>
+      <version>${tika.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.tika</groupId>
+      <artifactId>tika-parser-pdf-module</artifactId>
+      <version>${tika.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.tika</groupId>
+      <artifactId>tika-parser-microsoft-module</artifactId>
+      <version>${tika.version}</version>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>

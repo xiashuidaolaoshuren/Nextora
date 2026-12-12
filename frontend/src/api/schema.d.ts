@@ -228,6 +228,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cv-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCvVersions"];
+        put?: never;
+        /** @description Store one immutable PDF, DOC or DOCX and extract text locally. No model call. */
+        post: operations["uploadCvVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cv-versions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getCvVersion"];
+        put?: never;
+        post?: never;
+        /** @description Accept permanent deletion after browser approval for cv_delete. No request body. Poll the resource for cleanup completion. */
+        delete: operations["deleteCvVersion"];
+        options?: never;
+        head?: never;
+        patch: operations["patchCvVersion"];
+        trace?: never;
+    };
+    "/cv-versions/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        get: operations["downloadCvVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cv-versions/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setDefaultCvVersion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -486,7 +556,44 @@ export interface components {
         };
         /** @enum {string} */
         ApplicationStatus: "saved" | "preparing" | "applied" | "interviewing" | "offer" | "rejected" | "withdrawn";
-        /** @description Omitted fields are unchanged; null clears deadline or notes. Status and revision are not patchable here. submittedCvVersionId may only be null or omitted until CV pinning lands (T7-B); any other value is rejected with UNSUPPORTED_VALUE. */
+        CvVersion: components["schemas"]["AvailableCvVersion"] | components["schemas"]["PendingCvVersion"] | components["schemas"]["DeletedCvVersion"];
+        AvailableCvVersion: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            lifecycle: "active" | "archived";
+            fileName: string;
+            /** @enum {string} */
+            contentType: "application/pdf" | "application/msword" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            label: string | null;
+            /** Format: uuid */
+            parentVersionId: string | null;
+            /**
+             * @description Only ready text can support a future suggestion request. The original is kept in every state.
+             * @enum {string}
+             */
+            extractionState: "ready" | "low_text" | "no_text" | "failed";
+            isDefault: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PendingCvVersion: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            lifecycle: "deletion_pending";
+        };
+        DeletedCvVersion: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            lifecycle: "deleted";
+            /** Format: date-time */
+            deletedAt: string;
+        };
+        /** @description Omitted fields are unchanged; explicit null clears deadline, notes or submitted CV. A new pin must reference an active or archived version owned by this Candidate. Status and revision cannot be patched here. */
         PatchApplicationRequest: {
             /** Format: date */
             deadline?: string | null;
@@ -494,6 +601,7 @@ export interface components {
             /** Format: uuid */
             submittedCvVersionId?: string | null;
         };
+        /** @description A submitted CV must be an active or archived version owned by this Candidate. Omission or null records the submitted version as unknown, even when a default is selected. */
         CreateApplicationRequest: {
             /** Format: uuid */
             jobId: string;
@@ -546,13 +654,14 @@ export interface components {
         };
         ConfirmationRequest: {
             /** @enum {string} */
-            purpose: "application_applied" | "job_remove";
+            purpose: "application_applied" | "job_remove" | "cv_delete";
             /** Format: uuid */
             resourceId: string;
             /** Format: uuid */
             actionId: string;
             /** Format: int64 */
             expectedRevision?: number | null;
+            /** @description Empty object for cv_delete; no expectedRevision is required for that purpose. */
             intent: {
                 toStatus?: string;
                 note?: string | null;
@@ -660,7 +769,9 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        CvVersionId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -1174,6 +1285,205 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Profile"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCvVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned CV versions, newest first, with minimal deletion markers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CvVersion"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    uploadCvVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description One nonempty file, at most 10 MiB; the request may not exceed 11 MiB.
+                     */
+                    file: string;
+                    label?: string;
+                    /**
+                     * Format: uuid
+                     * @description Optional available version owned by this Candidate.
+                     */
+                    parentVersionId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved original with local extraction outcome */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableCvVersion"];
+                };
+            };
+            413: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCvVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned CV metadata or a deletion marker; never returns extracted text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CvVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteCvVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Action-Id": string;
+                /** @description Required to accept deletion; absent or invalid grants yield CONFIRMATION_REQUIRED. */
+                "X-Confirmation-Token"?: string;
+            };
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deletion committed as pending; no new reads, references or suggestions are admitted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingCvVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    patchCvVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Null clears the label; omission preserves it. */
+                    label?: string | null;
+                    /** @description Omission preserves the state. Archiving clears the default, if set. */
+                    archived?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated metadata; the original file is unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableCvVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    downloadCvVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exact original bytes for an available CV version */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Cache-Control"?: "no-store";
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "application/msword": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setDefaultCvVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Owned active CV to suggest, or null to clear the default. No Application pins change.
+                     */
+                    cvVersionId: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Default selection updated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

@@ -6,9 +6,19 @@ spring:
       enabled: true
     throw-exception-if-no-handler-found: true
     static-path-pattern: /assets/**
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+      file-size-threshold: 11MB
   web:
     resources:
       add-mappings: false
+
+server:
+  tomcat:
+    # Let clients receive the coded 413 for requests near the multipart limit.
+    max-swallow-size: 11MB
 
 nextora:
   local-user-id: ${NEXTORA_LOCAL_USER_ID:00000000-0000-4000-8000-000000000001}

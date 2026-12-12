@@ -33,7 +33,7 @@ import java.util.UUID;
 public class ConfirmationController {
 
     private static final String CSRF_ATTRIBUTE = "nextora.csrf";
-    private static final Set<String> PURPOSES = Set.of("application_applied", "job_remove");
+    private static final Set<String> PURPOSES = Set.of("application_applied", "job_remove", "cv_delete");
 
     private final CurrentUser currentUser;
     private final ConfirmationStore store;
@@ -113,6 +113,11 @@ public class ConfirmationController {
             fingerprint =
                     IntentFingerprint.applied(
                             resourceId, actionId, expectedRevision, text(intent, "note"));
+        } else if ("cv_delete".equals(purpose)) {
+            if (intent == null || !intent.isObject() || !intent.isEmpty() || body.hasNonNull("expectedRevision")) {
+                throw new ValidationFailure(List.of(new FieldError("intent", "EXPECTED_EMPTY_OBJECT")));
+            }
+            fingerprint = IntentFingerprint.cvDelete(resourceId, actionId);
         } else {
             fingerprint = IntentFingerprint.jobRemove(resourceId, actionId);
         }
