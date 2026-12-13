@@ -1459,6 +1459,10 @@ components:
           type: integer
           format: int64
     ConfirmationRequest:
+      oneOf:
+        - $ref: '#/components/schemas/RecordedConfirmationRequest'
+        - $ref: '#/components/schemas/ProviderConfirmationRequest'
+    RecordedConfirmationRequest:
       type: object
       required:
         - purpose
@@ -1491,6 +1495,54 @@ components:
             note:
               type: string
               nullable: true
+    ProviderConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - purpose
+        - resourceId
+        - actionId
+        - intent
+      properties:
+        purpose:
+          type: string
+          enum:
+            - extract_job
+            - suggest_evidence
+            - map_requirements
+        resourceId:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          format: uuid
+        expectedRevision:
+          type: integer
+          nullable: true
+          enum: [null]
+        intent:
+          type: object
+          additionalProperties: false
+          required:
+            - provider
+            - model
+            - disclosureVersion
+            - categories
+          properties:
+            provider:
+              type: string
+              enum:
+                - Anthropic
+            model:
+              type: string
+            disclosureVersion:
+              type: integer
+              enum:
+                - 1
+            categories:
+              type: array
+              items:
+                type: string
     ApplicationEvent:
       type: object
       required:

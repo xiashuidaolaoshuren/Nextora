@@ -26,6 +26,8 @@ services:
       NEXTORA_LOCAL_USER_ID: ${NEXTORA_LOCAL_USER_ID:-00000000-0000-4000-8000-000000000001}
       NEXTORA_CV_ROOT: /var/lib/nextora/cv
       NEXTORA_CV_SCRATCH: /var/lib/nextora/cv-scratch
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
     tmpfs:
       - /var/lib/nextora/cv-scratch:size=64m,mode=0700
     volumes:

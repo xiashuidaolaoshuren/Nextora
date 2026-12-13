@@ -1,5 +1,6 @@
 package com.nextora.workspace.workspace;
 
+import com.nextora.workspace.llm.LlmGateway;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -8,14 +9,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class WorkspaceController {
 
-    private final UnavailableModelAvailability modelAvailability;
+    private final LlmGateway modelAvailability;
 
-    public WorkspaceController(UnavailableModelAvailability modelAvailability) {
+    public WorkspaceController(LlmGateway modelAvailability) {
         this.modelAvailability = modelAvailability;
     }
 
     @GetMapping("/workspace")
     public WorkspaceStatus workspace() {
-        return new WorkspaceStatus("local", modelAvailability.modelStatus(), 1);
+        return new WorkspaceStatus("local", modelAvailability.availability(), 1);
     }
 }

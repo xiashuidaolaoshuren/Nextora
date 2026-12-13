@@ -2,6 +2,12 @@ import { api } from '../../api/client'
 
 type ConfirmationIntent = { toStatus?: string; note?: string | null }
 
+type ProviderDisclosure = {
+  provider: 'Anthropic'
+  model: string
+  disclosureVersion: 1
+}
+
 export type IssueConfirmationInput =
   | { purpose: 'job_remove'; resourceId: string; actionId: string; intent: Record<string, never> }
   | { purpose: 'cv_delete'; resourceId: string; actionId: string; intent: Record<string, never> }
@@ -11,6 +17,24 @@ export type IssueConfirmationInput =
       actionId: string
       expectedRevision: number
       intent: ConfirmationIntent
+    }
+  | {
+      purpose: 'extract_job'
+      resourceId: string
+      actionId: string
+      intent: ProviderDisclosure & { categories: ['sanitized_job_text'] }
+    }
+  | {
+      purpose: 'suggest_evidence'
+      resourceId: string
+      actionId: string
+      intent: ProviderDisclosure & { categories: ['extracted_cv_text'] }
+    }
+  | {
+      purpose: 'map_requirements'
+      resourceId: string
+      actionId: string
+      intent: ProviderDisclosure & { categories: ['job_requirements', 'confirmed_evidence'] }
     }
 
 // Browser-session approval: fetch the same-origin CSRF token, then ask the backend for a short-lived token

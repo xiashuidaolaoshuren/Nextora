@@ -1,13 +1,16 @@
 package com.nextora.workspace.common.approval;
 
 import com.nextora.workspace.common.CurrentUser;
+import com.nextora.workspace.common.OwnerWorkGate;
 import com.nextora.workspace.common.api.FieldError;
 import com.nextora.workspace.common.api.ForbiddenInteractionException;
+import com.nextora.workspace.common.api.RequestFailure;
 import com.nextora.workspace.common.api.ValidationFailure;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,6 +22,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
@@ -37,11 +41,19 @@ public class ConfirmationController {
 
     private final CurrentUser currentUser;
     private final ConfirmationStore store;
+    private final OwnerWorkGate ownerWorkGate;
+    private final ProviderDisclosure disclosure;
     private final SecureRandom random = new SecureRandom();
 
-    public ConfirmationController(CurrentUser currentUser, ConfirmationStore store) {
+    public ConfirmationController(
+            CurrentUser currentUser,
+            ConfirmationStore store,
+            OwnerWorkGate ownerWorkGate,
+            ProviderDisclosure disclosure) {
         this.currentUser = currentUser;
         this.store = store;
+        this.ownerWorkGate = ownerWorkGate;
+        this.disclosure = disclosure;
     }
 
     @GetMapping("/session")
@@ -86,7 +98,7 @@ public class ConfirmationController {
         JsonNode intent = body.get("intent");
 
         List<FieldError> errors = new ArrayList<>();
-        if (purpose == null || !PURPOSES.contains(purpose)) {
+        if (purpose == null || (!PURPOSES.contains(purpose) && !disclosure.isTask(purpose))) {
             errors.add(new FieldError("purpose", "UNSUPPORTED_VALUE"));
         }
         if (resourceId == null) {
@@ -102,7 +114,21 @@ public class ConfirmationController {
         UUID userId = currentUser.userId();
         Long expectedRevision = null;
         String fingerprint;
-        if ("application_applied".equals(purpose)) {
+        if (disclosure.isTask(purpose)) {
+            if (!disclosure.available()) {
+                throw new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_UNAVAILABLE");
+            }
+            validateProviderIntent(body, intent, purpose);
+            fingerprint = IntentFingerprint.providerTask(
+                    purpose,
+                    resourceId,
+                    actionId,
+                    ownerWorkGate.currentEpoch(),
+                    ProviderDisclosure.PROVIDER,
+                    disclosure.model(),
+                    ProviderDisclosure.VERSION,
+                    disclosure.categories(purpose));
+        } else if ("application_applied".equals(purpose)) {
             if (!body.has("expectedRevision") || body.get("expectedRevision").isNull()) {
                 throw new ValidationFailure(List.of(new FieldError("expectedRevision", "BLANK")));
             }
@@ -134,6 +160,55 @@ public class ConfirmationController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(new Issued(token));
+    }
+
+    private void validateProviderIntent(JsonNode body, JsonNode intent, String purpose) {
+        List<FieldError> errors = new ArrayList<>();
+        if (!Set.of("purpose", "resourceId", "actionId", "intent", "expectedRevision").containsAll(body.propertyNames())) {
+            errors.add(new FieldError("request", "UNSUPPORTED_VALUE"));
+        }
+        if (body.hasNonNull("expectedRevision")) {
+            errors.add(new FieldError("expectedRevision", "UNSUPPORTED_VALUE"));
+        }
+        if (intent == null || !intent.isObject()) {
+            errors.add(new FieldError("intent", "EXPECTED_OBJECT"));
+        } else {
+            Set<String> names = new HashSet<>();
+            intent.propertyNames().forEach(names::add);
+            if (!names.equals(Set.of("provider", "model", "disclosureVersion", "categories"))) {
+                errors.add(new FieldError("intent", "UNSUPPORTED_VALUE"));
+            }
+            if (!ProviderDisclosure.PROVIDER.equals(text(intent, "provider"))) {
+                errors.add(new FieldError("intent.provider", "UNSUPPORTED_VALUE"));
+            }
+            if (!disclosure.model().equals(text(intent, "model"))) {
+                errors.add(new FieldError("intent.model", "UNSUPPORTED_VALUE"));
+            }
+            JsonNode version = intent.get("disclosureVersion");
+            if (version == null || !version.isIntegralNumber() || !version.canConvertToInt()
+                    || version.intValue() != ProviderDisclosure.VERSION) {
+                errors.add(new FieldError("intent.disclosureVersion", "UNSUPPORTED_VALUE"));
+            }
+            if (!exactCategories(intent.get("categories"), disclosure.categories(purpose))) {
+                errors.add(new FieldError("intent.categories", "UNSUPPORTED_VALUE"));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new ValidationFailure(errors);
+        }
+    }
+
+    private static boolean exactCategories(JsonNode node, List<String> expected) {
+        if (node == null || !node.isArray() || node.size() != expected.size()) {
+            return false;
+        }
+        for (int i = 0; i < expected.size(); i++) {
+            JsonNode item = node.get(i);
+            if (item == null || !item.isString() || !expected.get(i).equals(item.asString())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isJson(HttpServletRequest request) {

@@ -1,0 +1,13 @@
+{
+  "type":"object", "additionalProperties":false, "required":["items"],
+  "properties":{"items":{"type":"array", "items":{
+    "type":"object", "additionalProperties":false,
+    "required":["kind","title","description","organization","startDate","endDate"],
+    "properties":{
+      "kind":{"type":"string", "enum":["experience","project","education","skill","certification"]},
+      "title":{"type":"string"}, "description":{"type":"string"},
+      "organization":{"type":["string","null"]}, "startDate":{"type":["string","null"]},
+      "endDate":{"type":["string","null"]}
+    }
+  }}}
+}

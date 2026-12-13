@@ -652,7 +652,8 @@ export interface components {
             /** Format: int64 */
             statusRevision: number;
         };
-        ConfirmationRequest: {
+        ConfirmationRequest: components["schemas"]["RecordedConfirmationRequest"] | components["schemas"]["ProviderConfirmationRequest"];
+        RecordedConfirmationRequest: {
             /** @enum {string} */
             purpose: "application_applied" | "job_remove" | "cv_delete";
             /** Format: uuid */
@@ -665,6 +666,24 @@ export interface components {
             intent: {
                 toStatus?: string;
                 note?: string | null;
+            };
+        };
+        ProviderConfirmationRequest: {
+            /** @enum {string} */
+            purpose: "extract_job" | "suggest_evidence" | "map_requirements";
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            actionId: string;
+            /** @enum {integer|null} */
+            expectedRevision?: null;
+            intent: {
+                /** @enum {string} */
+                provider: "Anthropic";
+                model: string;
+                /** @enum {integer} */
+                disclosureVersion: 1;
+                categories: string[];
             };
         };
         ApplicationEvent: {

@@ -1,0 +1,13 @@
+{
+  "type":"object", "additionalProperties":false, "required":["mappings"],
+  "properties":{"mappings":{"type":"array", "items":{
+    "type":"object", "additionalProperties":false,
+    "required":["requirementId","support","evidenceIds","note"],
+    "properties":{
+      "requirementId":{"type":"string"},
+      "support":{"type":"string", "enum":["direct","transferable","none"]},
+      "evidenceIds":{"type":"array", "items":{"type":"string"}},
+      "note":{"type":"string"}
+    }
+  }}}
+}
