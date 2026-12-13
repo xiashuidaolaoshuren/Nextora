@@ -1,5 +1,6 @@
 import { useT } from '../../i18n/useT'
 import { useSetDefaultCv } from './cvMutations'
+import { StarIcon } from '../../ui/icons'
 
 // Archived versions cannot be the default, so the toggle is disabled for them.
 export function CvDefaultToggle({
@@ -21,6 +22,7 @@ export function CvDefaultToggle({
       disabled={archived || setDefault.isPending}
       onClick={() => setDefault.mutate(isDefault ? null : cvVersionId)}
     >
+      <StarIcon filled={isDefault} />
       {isDefault ? t('cvs.action.removeDefault') : t('cvs.action.makeDefault')}
     </button>
   )

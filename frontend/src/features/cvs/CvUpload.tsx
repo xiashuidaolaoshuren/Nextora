@@ -3,6 +3,7 @@ import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import type { ProblemBody } from '../../api/problem'
 import { useUploadCv } from './cvMutations'
+import { UploadIcon } from '../../ui/icons'
 
 // The client throws the parsed Problem body; anything else has no code.
 function problemOf(error: unknown): ProblemBody | null {
@@ -23,6 +24,7 @@ export function CvUpload() {
         {upload.isError ? <ErrorNotice problem={problemOf(upload.error)} /> : null}
       </div>
       <label className="btn btn-primary" htmlFor={inputId}>
+        <UploadIcon />
         {t('cvs.upload.choose')}
       </label>
       <input

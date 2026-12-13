@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { useT } from '../../i18n/useT'
 import { useUpdateCv } from './cvMutations'
+import { PencilIcon } from '../../ui/icons'
 
 // Inline rename. Saving sends only the label; an empty value clears it.
 // The draft starts from the stored label only, so saving an unchanged unlabeled CV keeps it unlabeled.
@@ -21,6 +22,7 @@ export function CvRename({ cvVersionId, currentLabel }: { cvVersionId: string; c
           setEditing(true)
         }}
       >
+        <PencilIcon />
         {t('cvs.action.rename')}
       </button>
     )

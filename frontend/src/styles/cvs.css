@@ -104,3 +104,21 @@
     justify-content: flex-start;
   }
 }
+
+/* Icons inside CV controls, per the prototype: 14px glyphs, aligned with their labels. */
+.cv-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cv-actions .btn .od-icon,
+.cv-title .od-icon,
+.upload .od-icon,
+.cv-extra .banner .od-icon {
+  --od-icon-size: 14px;
+}
+
+.upload .btn .od-icon {
+  --od-icon-size: 16px;
+}

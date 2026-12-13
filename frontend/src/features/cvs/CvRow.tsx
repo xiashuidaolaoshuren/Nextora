@@ -9,6 +9,7 @@ import { CvDefaultToggle } from './CvDefaultToggle'
 import { CvArchiveButton } from './CvArchiveButton'
 import { CvOpenOriginal } from './CvOpenOriginal'
 import { CvDeleteButton } from './CvDeleteButton'
+import { HourglassIcon, InfoIcon, TrashIcon } from '../../ui/icons'
 
 // One CV version. Pending and deleted rows show only the minimal marker: no name, no actions.
 export function CvRow({ cv }: { cv: CvVersion }) {
@@ -21,7 +22,10 @@ export function CvRow({ cv }: { cv: CvVersion }) {
       <article className="cv-row is-deleting" aria-disabled="true">
         <div className="cv-file" aria-hidden="true" />
         <div className="cv-title-block">
-          <h3 className="cv-title">{t('cvs.pending.title')}</h3>
+          <h3 className="cv-title">
+            <HourglassIcon />
+            {t('cvs.pending.title')}
+          </h3>
           <p className="muted small">{t('cvs.pending.body')}</p>
         </div>
         <div className="cv-actions">
@@ -38,7 +42,10 @@ export function CvRow({ cv }: { cv: CvVersion }) {
       <article className="cv-row is-deleted">
         <div className="cv-file" aria-hidden="true" />
         <div className="cv-title-block">
-          <h3 className="cv-title">{t('cvs.deleted.title')}</h3>
+          <h3 className="cv-title">
+            <TrashIcon />
+            {t('cvs.deleted.title')}
+          </h3>
           <p className="muted small">{t('cvs.deleted.body')}</p>
         </div>
       </article>
@@ -66,6 +73,7 @@ export function CvRow({ cv }: { cv: CvVersion }) {
       <div className="cv-extra">
         {needsManualEvidence(cv) ? (
           <p className="banner b-unknown">
+            <InfoIcon />
             {t('cvs.lowText.body')}
             <Link className="link" to="/evidence">
               {t('cvs.lowText.link')}
