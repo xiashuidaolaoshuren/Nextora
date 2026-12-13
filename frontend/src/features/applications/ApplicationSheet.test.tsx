@@ -59,13 +59,14 @@ describe('ApplicationSheet', () => {
     api.on('GET', '/applications', () => ({ body: [application] }))
     api.on('GET', `/applications/${APP_ID}`, () => ({ body: application }))
     api.on('GET', `/applications/${APP_ID}/events`, () => ({ body: events }))
+    api.on('GET', '/cv-versions', () => ({ body: [] }))
 
     renderAt(<ApplicationsPage />, { path: `/applications/${APP_ID}`, routePattern: '/applications/:applicationId' })
 
     const sheet = await screen.findByRole('dialog', { name: 'Data analyst' })
     expect(within(sheet).getByText('Acme')).toBeInTheDocument()
     expect(within(sheet).getByLabelText('Deadline')).toHaveValue('2026-12-01')
-    expect(within(sheet).getByText('Unknown')).toBeInTheDocument()
+    expect(within(sheet).getByLabelText('CV you submitted')).toHaveValue('')
 
     const history = await within(sheet).findByRole('list', { name: 'History' })
     const entries = within(history).getAllByRole('listitem')

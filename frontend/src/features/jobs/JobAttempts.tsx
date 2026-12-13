@@ -9,6 +9,7 @@ import { toApplicationRowVm } from '../applications/applicationVm'
 import { DeadlineCell } from '../applications/DeadlineCell'
 import { useApplications } from '../applications/useApplications'
 import { useCreateApplication } from '../applications/useCreateApplication'
+import { SubmittedCvName } from '../cvs/SubmittedCvName'
 import type { Job } from './jobVm'
 
 // Attempts for this Job only. Each keeps its own status and history; starting one needs no model action.
@@ -43,7 +44,7 @@ export function JobAttempts({ job }: { job: Job }) {
               <div className="od-cluster">{t(row.statusLabelId)}</div>
               <div className="attempt-meta">
                 <span>
-                  {t('applications.cv.unknown')}
+                  {row.cv.kind === 'pinned' ? <SubmittedCvName cvVersionId={row.cv.id} /> : t('applications.cv.unknown')}
                 </span>
                 <span>
                   <DeadlineCell deadline={row.deadline} />

@@ -4,6 +4,7 @@ type ConfirmationIntent = { toStatus?: string; note?: string | null }
 
 export type IssueConfirmationInput =
   | { purpose: 'job_remove'; resourceId: string; actionId: string; intent: Record<string, never> }
+  | { purpose: 'cv_delete'; resourceId: string; actionId: string; intent: Record<string, never> }
   | {
       purpose: 'application_applied'
       resourceId: string

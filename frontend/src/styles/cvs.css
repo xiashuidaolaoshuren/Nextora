@@ -1,0 +1,106 @@
+/* CV Versions screen. Layout values follow the approved prototype; colors and type come from tokens.css. */
+.upload {
+  display: flex;
+  align-items: center;
+  gap: var(--s5);
+  padding: var(--s6);
+  margin-bottom: var(--s6);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+}
+
+.cv-list {
+  display: grid;
+  gap: var(--s3);
+}
+
+.cv-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s4);
+  padding: var(--s4) var(--s5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+}
+
+.cv-row.is-archived {
+  background: #fcfbf9;
+}
+
+.cv-row.is-deleting {
+  background: repeating-linear-gradient(-45deg, #fff 0 10px, #f3f6fa 10px 20px);
+}
+
+.cv-row.is-deleted {
+  padding: var(--s3) var(--s5);
+  border: 1.5px dashed var(--border-strong);
+  background: transparent;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.cv-file {
+  width: 38px;
+  height: 46px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: #fbf9f6;
+}
+
+.cv-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  margin: 0;
+}
+
+.cv-meta {
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
+  margin-top: 2px;
+}
+
+.cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.cv-extra {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: var(--s3);
+}
+
+/* Hidden until a banner or the T9-F suggestion mount has content, so rows keep the prototype's height. */
+.cv-extra:not(:has(> :not(:empty))) {
+  display: none;
+}
+
+.cv-extra .banner .link {
+  margin-left: 4px;
+}
+
+.consequences {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  list-style: disc;
+}
+
+@media (max-width: 900px) {
+  .cv-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .cv-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}

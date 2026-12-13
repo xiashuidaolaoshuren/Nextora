@@ -15,6 +15,7 @@ import { formatTimestamp } from '../common/dates'
 import { DeadlineCell } from './DeadlineCell'
 import { toApplicationRowVm } from './applicationVm'
 import { useApplications } from './useApplications'
+import { SubmittedCvName } from '../cvs/SubmittedCvName'
 
 // The client throws the parsed Problem body; anything else (for example a network failure) has no code.
 function problemOf(error: unknown): ProblemBody | null {
@@ -157,7 +158,7 @@ export function ApplicationsPage() {
                   <td>{t(row.statusLabelId)}</td>
                   <td>
                     {row.cv.kind === 'pinned' ? (
-                      row.cv.id
+                      <SubmittedCvName cvVersionId={row.cv.id} />
                     ) : (
                       <>
                         {t('applications.cv.unknown')}

@@ -7,6 +7,7 @@ import { toApplicationDetailVm } from './applicationVm'
 import { DeadlineCell } from './DeadlineCell'
 import { ApplicationHistory } from './ApplicationHistory'
 import { StatusChanger } from './StatusChanger'
+import { SubmittedCvPicker } from './SubmittedCvPicker'
 import { useApplication, useApplicationEvents } from './useApplication'
 import { useApplicationPatch } from './useApplicationPatch'
 
@@ -83,13 +84,7 @@ export function ApplicationSheet({ applicationId, onClose }: { applicationId: st
               <DeadlineCell deadline={detail.deadline} />
             </span>
           </div>
-          <div className="field">
-            <span className="field-label">{t('applications.column.cv')}</span>
-            <span>
-              <span>{t('applications.cv.unknown')}</span>
-              <span className="cell-sub">{t('applications.cv.notRecorded')}</span>
-            </span>
-          </div>
+          <SubmittedCvPicker applicationId={applicationId} submittedCvVersionId={application.data.submittedCvVersionId} />
           <div className="field">
             <label htmlFor="sheet-notes">{t('applications.sheet.notes')}</label>
             <textarea

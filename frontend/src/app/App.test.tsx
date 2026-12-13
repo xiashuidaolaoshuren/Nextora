@@ -124,10 +124,10 @@ describe('App navigation', () => {
     expect(await screen.findByRole('heading', { level: 1, name: en['cvs.title'] })).toBeInTheDocument()
   })
 
+  // The CVs page is built in T7-F and has its own tests (features/cvs/CVsPage.test.tsx).
   it('renders each feature page with its header and an empty mount point', async () => {
     for (const [path, title, description, mount] of [
       ['/evidence', 'evidence', 'evidence', 'evidence'],
-      ['/cvs', 'cvs', 'cvs', 'cvs'],
     ] as const) {
       const view = renderAt(path)
       expect(
