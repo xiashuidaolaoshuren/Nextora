@@ -273,6 +273,81 @@ class EvidenceApiTest {
                 .isEqualTo("EVIDENCE_STATE_CONFLICT");
     }
 
+    @Test
+    void reviewRequiresDecision() throws Exception {
+        for (String body : new String[]{"{}", "{\"decision\":null}"}) {
+            UUID suggested = UUID.randomUUID();
+            insertEvidence(OWNER, suggested, "skill", "Awaiting review", "Draft text", "cv_import", "suggested",
+                    insertCv(OWNER, UUID.randomUUID()));
+            long before = revision();
+            long rows = count();
+
+            assertFieldError(reviewRejected(suggested, body), "decision", "MISSING");
+
+            assertThat(item(suggested).get("status").asString()).isEqualTo("suggested");
+            assertThat(item(suggested).get("title").asString()).isEqualTo("Awaiting review");
+            assertThat(revision()).isEqualTo(before);
+            assertThat(count()).isEqualTo(rows);
+            assertThat(evidenceService.confirmedSnapshot().items())
+                    .noneSatisfy(claim -> assertThat(claim.id()).isEqualTo(suggested));
+        }
+    }
+
+    @Test
+    void serviceNeverConfirmsAnUnrecognizedDecision() throws Exception {
+        for (String decision : new String[]{null, "bogus"}) {
+            UUID suggested = UUID.randomUUID();
+            insertEvidence(OWNER, suggested, "skill", "Direct review draft", "Draft text", "cv_import", "suggested",
+                    insertCv(OWNER, UUID.randomUUID()));
+            long before = revision();
+
+            assertThatThrownBy(() -> evidenceService.review(suggested,
+                    new com.nextora.workspace.evidence.EvidenceDtos.ReviewRequest(decision, null)))
+                    .isInstanceOf(com.nextora.workspace.common.api.ValidationFailure.class);
+
+            assertThat(item(suggested).get("status").asString()).isEqualTo("suggested");
+            assertThat(revision()).isEqualTo(before);
+        }
+    }
+
+    @Test
+    void missingEvidenceKindIsRejectedAtomically() throws Exception {
+        long rows = count();
+        assertFieldError(rejected("""
+                {"title":"No kind","description":"Built services"}
+                """), "kind", "MISSING");
+        assertFieldError(rejected("""
+                {"kind":null,"title":"Null kind","description":"Built services"}
+                """), "kind", "MISSING");
+        assertThat(count()).isEqualTo(rows);
+
+        UUID confirmed = create("Keep kind", "Original description");
+        long before = revision();
+        assertFieldError(rejectedPatch(confirmed, "{\"kind\":null}"), "kind", "MISSING");
+        assertFieldError(rejectedPatch(confirmed, "{\"kind\":null,\"title\":\"Changed\"}"), "kind", "MISSING");
+        assertThat(item(confirmed).get("title").asString()).isEqualTo("Keep kind");
+        assertThat(revision()).isEqualTo(before);
+
+        UUID suggested = UUID.randomUUID();
+        insertEvidence(OWNER, suggested, "skill", "Draft", "Draft text", "cv_import", "suggested",
+                insertCv(OWNER, UUID.randomUUID()));
+        assertFieldError(reviewRejected(suggested,
+                "{\"decision\":\"confirm\",\"edits\":{\"kind\":null}}"), "kind", "MISSING");
+        assertFieldError(reviewRejected(suggested,
+                "{\"decision\":\"confirm\",\"edits\":{\"kind\":null,\"title\":\"Changed\"}}"), "kind", "MISSING");
+        assertThat(item(suggested).get("status").asString()).isEqualTo("suggested");
+        assertThat(item(suggested).get("title").asString()).isEqualTo("Draft");
+        assertThat(revision()).isEqualTo(before);
+    }
+
+    private void assertFieldError(JsonNode problem, String field, String code) {
+        assertThat(problem.get("code").asString()).isEqualTo("VALIDATION_FAILED");
+        assertThat(problem.get("errors")).anySatisfy(error -> {
+            assertThat(error.get("field").asString()).isEqualTo(field);
+            assertThat(error.get("code").asString()).isEqualTo(code);
+        });
+    }
+
     private org.springframework.http.ResponseEntity<String> review(UUID id, String body) {
         return client().post().uri("/api/v1/evidence/{id}/review", id)
                 .contentType(MediaType.APPLICATION_JSON).body(body)

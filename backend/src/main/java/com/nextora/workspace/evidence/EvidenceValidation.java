@@ -19,8 +19,10 @@ final class EvidenceValidation {
 
     static void validateCreate(EvidenceDtos.CreateRequest request) {
         List<FieldError> errors = new ArrayList<>();
-        if (!KINDS.contains(request.kind())) {
-            errors.add(new FieldError("kind", request.kind() == null ? "MISSING" : "INVALID"));
+        if (request.kind() == null) {
+            errors.add(new FieldError("kind", "MISSING"));
+        } else if (!KINDS.contains(request.kind())) {
+            errors.add(new FieldError("kind", "INVALID"));
         }
         checkText(errors, "title", request.title(), 200);
         checkText(errors, "description", request.description(), 4000);

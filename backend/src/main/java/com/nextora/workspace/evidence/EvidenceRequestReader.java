@@ -61,7 +61,12 @@ final class EvidenceRequestReader {
             if (!Set.of("decision", "edits").contains(name)) errors.add(new FieldError(name, "READ_ONLY"));
         });
         String decision = text(root, "decision", errors);
-        if (decision != null && !Set.of("confirm", "reject", "withdraw").contains(decision)) {
+        if (decision == null) {
+            JsonNode rawDecision = root.get("decision");
+            if (rawDecision == null || rawDecision.isNull()) {
+                errors.add(new FieldError("decision", "MISSING"));
+            }
+        } else if (!Set.of("confirm", "reject", "withdraw").contains(decision)) {
             errors.add(new FieldError("decision", "INVALID"));
         }
         JsonNode editsNode = root.get("edits");

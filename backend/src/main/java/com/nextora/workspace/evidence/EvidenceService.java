@@ -3,7 +3,9 @@ package com.nextora.workspace.evidence;
 import com.nextora.workspace.common.CurrentUser;
 import com.nextora.workspace.common.OwnerWorkGate;
 import com.nextora.workspace.common.api.ConflictException;
+import com.nextora.workspace.common.api.FieldError;
 import com.nextora.workspace.common.api.ResourceNotFoundException;
+import com.nextora.workspace.common.api.ValidationFailure;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -86,15 +88,21 @@ public class EvidenceService {
                 repository.bumpConfirmedRevision(owner);
                 return null;
             }
+            if ("reject".equals(request.decision())) {
+                if (!"suggested".equals(current.status())) {
+                    throw new ConflictException("EVIDENCE_STATE_CONFLICT");
+                }
+                repository.reject(owner, id);
+                return null;
+            }
+            if (!"confirm".equals(request.decision())) {
+                throw new ValidationFailure(List.of(new FieldError("decision", "INVALID")));
+            }
             if (!"suggested".equals(current.status())) {
                 throw new ConflictException("EVIDENCE_STATE_CONFLICT");
             }
             var base = new EvidenceDtos.CreateRequest(current.kind(), current.title(), current.description(),
                     current.organization(), current.startDate(), current.endDate());
-            if ("reject".equals(request.decision())) {
-                repository.reject(owner, id);
-                return null;
-            }
             var merged = request.edits() == null ? base : request.edits().applyTo(base);
             EvidenceValidation.validateCreate(merged);
             repository.confirm(owner, id, merged);
