@@ -22,11 +22,13 @@ class CvDeletionService {
     private final ConfirmationVerifier confirmations;
     private final CvService cvs;
     private final ObjectProvider<CvDerivedEvidenceCleanup> evidenceCleanup;
+    private final ObjectProvider<CvEvidenceSourceClose> evidenceClose;
     private final ApplicationEventPublisher events;
 
     CvDeletionService(CurrentUser currentUser, OwnerWorkGate gate, CvRepository repository,
                       ConfirmationVerifier confirmations, CvService cvs,
                       ObjectProvider<CvDerivedEvidenceCleanup> evidenceCleanup,
+                      ObjectProvider<CvEvidenceSourceClose> evidenceClose,
                       ApplicationEventPublisher events) {
         this.currentUser = currentUser;
         this.gate = gate;
@@ -34,6 +36,7 @@ class CvDeletionService {
         this.confirmations = confirmations;
         this.cvs = cvs;
         this.evidenceCleanup = evidenceCleanup;
+        this.evidenceClose = evidenceClose;
         this.events = events;
     }
 
@@ -47,6 +50,7 @@ class CvDeletionService {
                 throw new ConflictException("CONFIRMATION_REQUIRED");
             }
             repository.markPending(owner, cvId);
+            evidenceClose.ifAvailable(hook -> hook.closeSource(owner, cvId));
             return new CvDtos.Pending(cvId);
         });
         confirmations.consume(token);

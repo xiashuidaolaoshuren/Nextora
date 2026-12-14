@@ -298,6 +298,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Owned Evidence Items, newest first. Unconfirmed Items from a CV whose deletion was accepted are omitted. */
+        get: operations["listEvidence"];
+        put?: never;
+        /** @description Manual entry is an explicit confirmation of the Evidence Item. No model call. */
+        post: operations["createEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Edits a confirmed Evidence Item without changing its review status. Omitted fields are preserved; null clears nullable fields only. */
+        patch: operations["patchEvidence"];
+        trace?: never;
+    };
+    "/evidence/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Confirm (optionally editing), reject a suggestion, or withdraw Confirmed Evidence. Each decision is explicit and owner scoped. */
+        post: operations["reviewEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cv-versions/{id}/evidence-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Explicit provider action. Sends the admitted extracted CV text only, publishes Suggested Evidence only while the CV and owner state remain valid, and replays a terminal action without a second send. */
+        post: operations["suggestEvidenceFromCv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -775,6 +850,63 @@ export interface components {
         ApplyWorkRightsStatementRequest: {
             /** @enum {string} */
             statementId: "hk_permanent_resident" | "non_resident_with_work_permission" | "non_resident_needs_sponsorship" | "other_or_not_sure";
+        };
+        EvidenceItem: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "experience" | "project" | "education" | "skill" | "certification";
+            title: string;
+            description: string;
+            organization?: string | null;
+            /** @description ISO year, year-month or date with the precision that was stated. */
+            startDate?: string | null;
+            /** @description ISO year, year-month or date with the precision that was stated. */
+            endDate?: string | null;
+            /** @enum {string} */
+            source: "manual" | "cv_import";
+            /**
+             * Format: uuid
+             * @description Provenance only. Confirmed Evidence survives deletion of its source CV.
+             */
+            cvVersionId?: string | null;
+            /** @enum {string} */
+            status: "suggested" | "confirmed" | "rejected";
+        };
+        CreateEvidenceRequest: {
+            /** @enum {string} */
+            kind: "experience" | "project" | "education" | "skill" | "certification";
+            title: string;
+            description: string;
+            organization?: string | null;
+            startDate?: string | null;
+            endDate?: string | null;
+        };
+        PatchEvidenceRequest: {
+            kind?: string;
+            title?: string;
+            description?: string;
+            organization?: string | null;
+            startDate?: string | null;
+            endDate?: string | null;
+        };
+        ReviewEvidenceRequest: {
+            /** @enum {string} */
+            decision: "confirm" | "reject" | "withdraw";
+            /** @description Allowed only with confirm; applied atomically with the confirmation. */
+            edits?: components["schemas"]["PatchEvidenceRequest"];
+        };
+        EvidenceSuggestionRequest: {
+            /** Format: uuid */
+            actionId: string;
+            confirmationToken: string;
+        };
+        EvidenceSuggestionResult: {
+            /** Format: uuid */
+            callId?: string | null;
+            /** @enum {string} */
+            disposition: "completed" | "discarded" | "failed" | "interrupted";
+            replayed: boolean;
         };
     };
     responses: {
@@ -1503,6 +1635,154 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned Evidence Items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceItem"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEvidenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Confirmed Evidence Item */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceItem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned Evidence Item */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceItem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    patchEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchEvidenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated Evidence Item */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceItem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    reviewEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewEvidenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Review applied */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    suggestEvidenceFromCv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["CvVersionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceSuggestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Terminal or replayed action disposition; reload `/evidence` for any new Items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceSuggestionResult"];
+                };
             };
             default: components["responses"]["Problem"];
         };

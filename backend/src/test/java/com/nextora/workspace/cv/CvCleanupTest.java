@@ -212,7 +212,7 @@ class CvCleanupTest {
     @TestConfiguration(proxyBeanMethods = false)
     static class ProbeConfig {
         @Bean AtomicBoolean failHook() { return new AtomicBoolean(); }
-        @Bean CvDerivedEvidenceCleanup fakeEvidenceCleanup(JdbcClient jdbc, AtomicBoolean failHook) {
+        @Bean @org.springframework.context.annotation.Primary CvDerivedEvidenceCleanup fakeEvidenceCleanup(JdbcClient jdbc, AtomicBoolean failHook) {
             return (owner, cv) -> {
                 jdbc.sql("DELETE FROM evidence_cleanup_probe WHERE cv_id=:id AND NOT confirmed").param("id", cv).update();
                 if (failHook.get()) throw new IllegalStateException("fixture failure");

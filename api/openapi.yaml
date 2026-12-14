@@ -592,6 +592,119 @@ paths:
           description: Default selection updated
         default:
           $ref: '#/components/responses/Problem'
+  /evidence:
+    get:
+      operationId: listEvidence
+      description: Owned Evidence Items, newest first. Unconfirmed Items from a CV whose deletion was accepted are omitted.
+      responses:
+        '200':
+          description: Owned Evidence Items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createEvidence
+      description: Manual entry is an explicit confirmation of the Evidence Item. No model call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEvidenceRequest'
+      responses:
+        '201':
+          description: Confirmed Evidence Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /evidence/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getEvidence
+      responses:
+        '200':
+          description: Owned Evidence Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchEvidence
+      description: Edits a confirmed Evidence Item without changing its review status. Omitted fields are preserved; null clears nullable fields only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchEvidenceRequest'
+      responses:
+        '200':
+          description: Updated Evidence Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /evidence/{id}/review:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: reviewEvidence
+      description: Confirm (optionally editing), reject a suggestion, or withdraw Confirmed Evidence. Each decision is explicit and owner scoped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewEvidenceRequest'
+      responses:
+        '204':
+          description: Review applied
+        default:
+          $ref: '#/components/responses/Problem'
+  /cv-versions/{id}/evidence-suggestions:
+    parameters:
+      - $ref: '#/components/parameters/CvVersionId'
+    post:
+      operationId: suggestEvidenceFromCv
+      description: Explicit provider action. Sends the admitted extracted CV text only, publishes Suggested Evidence only while the CV and owner state remain valid, and replays a terminal action without a second send.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvidenceSuggestionRequest'
+      responses:
+        '200':
+          description: Terminal or replayed action disposition; reload `/evidence` for any new Items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceSuggestionResult'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
   parameters:
     CvVersionId:
@@ -1835,3 +1948,152 @@ components:
             - non_resident_with_work_permission
             - non_resident_needs_sponsorship
             - other_or_not_sure
+    EvidenceItem:
+      type: object
+      required:
+        - id
+        - kind
+        - title
+        - description
+        - source
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - experience
+            - project
+            - education
+            - skill
+            - certification
+        title:
+          type: string
+        description:
+          type: string
+        organization:
+          type: string
+          nullable: true
+        startDate:
+          type: string
+          nullable: true
+          description: ISO year, year-month or date with the precision that was stated.
+        endDate:
+          type: string
+          nullable: true
+          description: ISO year, year-month or date with the precision that was stated.
+        source:
+          type: string
+          enum:
+            - manual
+            - cv_import
+        cvVersionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Provenance only. Confirmed Evidence survives deletion of its source CV.
+        status:
+          type: string
+          enum:
+            - suggested
+            - confirmed
+            - rejected
+    CreateEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - title
+        - description
+      properties:
+        kind:
+          type: string
+          enum:
+            - experience
+            - project
+            - education
+            - skill
+            - certification
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 4000
+        organization:
+          type: string
+          maxLength: 200
+          nullable: true
+        startDate:
+          type: string
+          nullable: true
+        endDate:
+          type: string
+          nullable: true
+    PatchEvidenceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        organization:
+          type: string
+          nullable: true
+        startDate:
+          type: string
+          nullable: true
+        endDate:
+          type: string
+          nullable: true
+    ReviewEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - confirm
+            - reject
+            - withdraw
+        edits:
+          $ref: '#/components/schemas/PatchEvidenceRequest'
+          description: Allowed only with confirm; applied atomically with the confirmation.
+    EvidenceSuggestionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - actionId
+        - confirmationToken
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        confirmationToken:
+          type: string
+    EvidenceSuggestionResult:
+      type: object
+      required:
+        - disposition
+        - replayed
+      properties:
+        callId:
+          type: string
+          format: uuid
+          nullable: true
+        disposition:
+          type: string
+          enum:
+            - completed
+            - discarded
+            - failed
+            - interrupted
+        replayed:
+          type: boolean
