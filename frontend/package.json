@@ -14,7 +14,8 @@
     "check:catalogs": "node scripts/check-catalogs.mjs",
     "check": "npm run typecheck && npm run lint && npm run check:catalogs && npm run check:api",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:fake-provider": "npm run build && playwright test -c playwright.fake-provider.config.ts"
   },
   "dependencies": {
     "@formatjs/icu-messageformat-parser": "3.5.23",
