@@ -8,6 +8,7 @@ import { CvRename } from './CvRename'
 import { CvDefaultToggle } from './CvDefaultToggle'
 import { CvArchiveButton } from './CvArchiveButton'
 import { CvOpenOriginal } from './CvOpenOriginal'
+import { SuggestEvidenceButton } from './SuggestEvidenceButton'
 import { CvDeleteButton } from './CvDeleteButton'
 import { HourglassIcon, InfoIcon, TrashIcon } from '../../ui/icons'
 
@@ -80,8 +81,9 @@ export function CvRow({ cv }: { cv: CvVersion }) {
             </Link>
           </p>
         ) : null}
-        {/* T9-F mounts the explicit suggestion action for this CV version here. */}
-        <div data-mount="cv-suggestions" data-cv-version-id={vm.id} />
+        <div data-mount="cv-suggestions" data-cv-version-id={vm.id}>
+          {needsManualEvidence(cv) ? null : <SuggestEvidenceButton cvVersionId={vm.id} />}
+        </div>
       </div>
     </article>
   )

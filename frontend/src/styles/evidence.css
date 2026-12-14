@@ -1,0 +1,105 @@
+/* Evidence Library, ported from the approved OpenDesign prototype (section "Evidence & CVs"). Token variables only. */
+.filter-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: var(--s5);
+}
+
+.filter-tab {
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+
+.filter-tab:hover {
+  background: var(--hover);
+}
+
+.filter-tab[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.kind-group {
+  margin-bottom: var(--s6);
+}
+
+.kind-title {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: var(--s2);
+}
+
+.ev-card {
+  padding: var(--s4) var(--s5);
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+  transition: box-shadow var(--dur) var(--ease-out);
+}
+
+.ev-card.focus {
+  box-shadow: 0 0 0 3px var(--hl);
+}
+
+.ev-card h4 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.ev-card .ev-detail {
+  color: var(--ink-muted);
+}
+
+.ev-cluster {
+  --od-gap: 6px;
+}
+
+.ev-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.used-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--pass-ink);
+  font-weight: 600;
+}
+
+.used-note .od-icon {
+  --od-icon-size: 13px;
+}
+
+.unused-note {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.info-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
+  margin-bottom: var(--s5);
+}
+
+.info-line .od-icon {
+  --od-icon-size: 15px;
+}
