@@ -1,5 +1,6 @@
 package com.nextora.workspace.workspace;
 
+import com.nextora.workspace.common.approval.ProviderDisclosure;
 import com.nextora.workspace.llm.LlmGateway;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,6 +18,6 @@ public class WorkspaceController {
 
     @GetMapping("/workspace")
     public WorkspaceStatus workspace() {
-        return new WorkspaceStatus("local", modelAvailability.availability(), 1);
+        return new WorkspaceStatus("local", modelAvailability.availability(), ProviderDisclosure.VERSION);
     }
 }

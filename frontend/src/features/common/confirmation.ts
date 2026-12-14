@@ -2,10 +2,11 @@ import { api } from '../../api/client'
 
 type ConfirmationIntent = { toStatus?: string; note?: string | null }
 
+// The provider and version come from the workspace's disclosure; the backend accepts only what it is configured with.
 type ProviderDisclosure = {
-  provider: 'Anthropic'
+  provider: string
   model: string
-  disclosureVersion: 1
+  disclosureVersion: number
 }
 
 export type IssueConfirmationInput =

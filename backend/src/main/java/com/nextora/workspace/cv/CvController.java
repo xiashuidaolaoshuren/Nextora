@@ -93,7 +93,8 @@ class CvController {
     }
 
     private static String validLabel(String label) {
-        if (label != null && (label.length() > 160 || label.codePoints().anyMatch(Character::isISOControl))) {
+        if (label == null || label.isBlank()) return null;
+        if (label.length() > 160 || label.codePoints().anyMatch(Character::isISOControl)) {
             throw CvService.invalid("label", "INVALID_LABEL");
         }
         return label;

@@ -66,7 +66,7 @@ describe('submitted CV picker', () => {
     const options = within(picker).getAllByRole('option')
     expect(options.map((o) => o.textContent)).toEqual([
       'Unknown: not recorded',
-      'Backend',
+      'Backend (default)',
       'Old (archived)',
       'Deleted CV',
     ])

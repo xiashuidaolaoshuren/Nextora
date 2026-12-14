@@ -22,6 +22,7 @@ export function SuggestEvidenceButton({ cvVersionId }: { cvVersionId: string }) 
           cvVersionId={cvVersionId}
           provider={vm.model.kind === 'ready' ? (vm.model.provider ?? '') : ''}
           model={vm.modelName ?? ''}
+          disclosureVersion={vm.disclosureVersion}
           onClose={() => setOpen(false)}
         />
       ) : null}

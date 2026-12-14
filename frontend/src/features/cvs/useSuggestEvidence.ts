@@ -6,10 +6,10 @@ import { EVIDENCE_QUERY_KEY } from '../evidence/useEvidence'
 // One explicit suggestion attempt. A retry of the same attempt reuses its action id and token, so the server can replay.
 export type SuggestAttempt = { actionId: string; token: string }
 
-// The grant names exactly what is sent: the Anthropic provider, the workspace's model, and extracted CV text only.
+// The grant names exactly what is sent: the provider and disclosure the workspace reported, and extracted CV text only.
 export function useSuggestEvidence(
   cvVersionId: string,
-  model: string,
+  disclosure: { provider: string; model: string; disclosureVersion: number },
   attempt: { current: SuggestAttempt | null },
 ) {
   const queryClient = useQueryClient()
@@ -21,7 +21,7 @@ export function useSuggestEvidence(
           purpose: 'suggest_evidence',
           resourceId: cvVersionId,
           actionId,
-          intent: { provider: 'Anthropic', model, disclosureVersion: 1, categories: ['extracted_cv_text'] },
+          intent: { ...disclosure, categories: ['extracted_cv_text'] },
         })
         attempt.current = { actionId, token }
       }
@@ -36,6 +36,10 @@ export function useSuggestEvidence(
           attempt.current = null
         }
         throw error
+      }
+      // A recorded failure or interruption is terminal for this action: a deliberate retry gets a new one.
+      if (data?.disposition === 'failed' || data?.disposition === 'interrupted') {
+        attempt.current = null
       }
       return data
     },

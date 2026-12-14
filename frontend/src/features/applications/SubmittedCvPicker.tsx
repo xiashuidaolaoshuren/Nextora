@@ -34,7 +34,11 @@ export function SubmittedCvPicker({
           if (vm.kind === 'available') {
             return (
               <option key={vm.id} value={vm.id}>
-                {vm.archived ? t('cvs.picker.archived', { name: vm.name }) : vm.name}
+                {vm.archived
+                  ? t('cvs.picker.archived', { name: vm.name })
+                  : vm.isDefault
+                    ? t('cvs.picker.default', { name: vm.name })
+                    : vm.name}
               </option>
             )
           }

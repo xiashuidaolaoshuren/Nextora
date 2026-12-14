@@ -23,7 +23,7 @@ export function toCvVm(cv: CvVersion): CvVm {
       return {
         kind: 'available',
         id: cv.id,
-        name: cv.label ?? cv.fileName,
+        name: cv.label?.trim() ? cv.label : cv.fileName,
         label: cv.label,
         fileName: cv.fileName,
         archived: cv.lifecycle === 'archived',

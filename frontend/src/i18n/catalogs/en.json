@@ -536,5 +536,6 @@
   "applications.sheet.submittedCv": "CV you submitted",
   "applications.cv.picker.unknown": "Unknown: not recorded",
   "cvs.picker.archived": "{name} (archived)",
+  "cvs.picker.default": "{name} (default)",
   "cvs.picker.help": "The version is pinned, so later CV edits don't change what you sent."
 }

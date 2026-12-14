@@ -753,11 +753,11 @@ export interface components {
             /** @enum {integer|null} */
             expectedRevision?: null;
             intent: {
-                /** @enum {string} */
-                provider: "Anthropic";
+                /** @description The provider the workspace disclosed; the backend accepts only the value it is configured with. */
+                provider: string;
                 model: string;
-                /** @enum {integer} */
-                disclosureVersion: 1;
+                /** @description The disclosure version the workspace disclosed; the backend accepts only the current version. */
+                disclosureVersion: number;
                 categories: string[];
             };
         };

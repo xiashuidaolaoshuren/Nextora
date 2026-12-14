@@ -24,19 +24,22 @@ export function SuggestEvidenceDialog({
   cvVersionId,
   provider,
   model,
+  disclosureVersion,
   onClose,
 }: {
   cvVersionId: string
   provider: string
   model: string
+  disclosureVersion: number
   onClose: () => void
 }) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
-  // One attempt per opened dialog: a retry after a failure reuses its action id and token.
+  // An error before any recorded result reuses the attempt's action id and token. A recorded failed or
+  // interrupted result is terminal, so the next Send starts a fresh attempt.
   const attempt = useRef<SuggestAttempt | null>(null)
-  const suggest = useSuggestEvidence(cvVersionId, model, attempt)
+  const suggest = useSuggestEvidence(cvVersionId, { provider, model, disclosureVersion }, attempt)
   const [result, setResult] = useState<Result | null>(null)
   const final = result?.disposition === 'completed' || result?.disposition === 'discarded'
 

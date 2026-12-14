@@ -28,6 +28,23 @@ function mount(api: ReturnType<typeof installMockApi>) {
 }
 
 describe('permanent CV deletion', () => {
+  it('names a blank-labelled CV by its file name, so the confirmation cannot be skipped', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => ({ body: [{ ...row, label: '   ' }] }))
+    api.on('GET', '/applications', () => ({ body: [] }))
+    renderAt(<CVsPage />, { path: '/cvs' })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently…' }))
+    const dialog = await screen.findByRole('dialog', { name: /delete "resume\.pdf" permanently/i })
+    const confirm = screen.getByRole('button', { name: 'Delete permanently' })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Type the CV name to confirm'), { target: { value: '   ' } })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Type the CV name to confirm'), { target: { value: 'resume.pdf' } })
+    expect(confirm).toBeEnabled()
+    expect(dialog).toBeInTheDocument()
+  })
+
   it('explains the loss, requires the typed name, then sends a confirmed DELETE', async () => {
     const api = installMockApi()
     mount(api)

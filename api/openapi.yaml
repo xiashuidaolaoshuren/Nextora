@@ -1644,14 +1644,12 @@ components:
           properties:
             provider:
               type: string
-              enum:
-                - Anthropic
+              description: The provider the workspace disclosed; the backend accepts only the value it is configured with.
             model:
               type: string
             disclosureVersion:
               type: integer
-              enum:
-                - 1
+              description: The disclosure version the workspace disclosed; the backend accepts only the current version.
             categories:
               type: array
               items:

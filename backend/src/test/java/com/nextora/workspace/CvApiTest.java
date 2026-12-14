@@ -171,6 +171,22 @@ class CvApiTest {
     }
 
     @Test
+    void blankLabelIsStoredAsNoLabel() throws Exception {
+        var response = sendUpload("blank-label.pdf", fixture("pdf"), "   ", null);
+        assertThat(response.status()).isEqualTo(201);
+        var id = java.util.UUID.fromString(body(response).get("id").asString());
+        assertThat(body(response).get("label").isNull()).isTrue();
+
+        var emptied = patch(id, "{\"label\":\"\"}");
+        assertThat(emptied.status()).isEqualTo(200);
+        assertThat(body(emptied).get("label").isNull()).isTrue();
+
+        var spaced = patch(id, "{\"label\":\"  \\t \"}");
+        assertThat(spaced.status()).isEqualTo(200);
+        assertThat(body(spaced).get("label").isNull()).isTrue();
+    }
+
+    @Test
     void keepsOneActiveDefaultAndClearsItOnArchive() throws Exception {
         var first = uploadedId(fixture("pdf"));
         var second = uploadedId(fixture("pdf"));
