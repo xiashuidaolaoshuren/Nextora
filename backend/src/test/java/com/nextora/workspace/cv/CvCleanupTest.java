@@ -87,6 +87,191 @@ class CvCleanupTest {
     }
 
     @Test
+    void timedOutReadDoesNotBlockPendingCleanup() throws Exception {
+        UUID owner = currentUser.userId();
+        UUID id = UUID.randomUUID();
+        UUID key = files.newKey();
+        long epoch = gate.currentEpoch();
+        byte[] bytes = {1, 2, 3};
+        try (var staged = files.stage(owner, epoch, key, new java.io.ByteArrayInputStream(bytes))) { staged.place(); }
+        cvs.insert(owner, epoch, id, key, "slow.pdf", null, null,
+                new CvTextExtractor.Extraction(CvTextExtractor.Format.PDF, "test text"));
+        jdbc.sql("CREATE TABLE IF NOT EXISTS evidence_cleanup_probe(cv_id uuid, confirmed boolean)").update();
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var exited = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            entered.countDown();
+            while (true) {
+                try {
+                    if (release.await(30, java.util.concurrent.TimeUnit.SECONDS)) break;
+                    throw new AssertionError("Read not released");
+                } catch (InterruptedException ignored) {
+                    // Keep the stalled worker blocked even after the download interrupts it.
+                }
+            }
+            try {
+                return call.callRealMethod();
+            } finally {
+                exited.countDown();
+            }
+        }).when(files).read(owner, epoch, key);
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var reading = executor.submit(() -> service.download(id));
+            try {
+                assertThat(entered.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                UUID action = UUID.randomUUID();
+                var token = grants.issue(owner, "fixture", "cv_delete", id, action, null,
+                        com.nextora.workspace.common.approval.IntentFingerprint.cvDelete(id, action));
+                deletion.begin(id, action, token, "fixture");
+                assertThat(deletion.cleanPending(id)).isFalse();
+                assertThat(files.original(owner, epoch, key)).exists();
+
+                org.assertj.core.api.Assertions.assertThatThrownBy(
+                                () -> reading.get(8, java.util.concurrent.TimeUnit.SECONDS))
+                        .isInstanceOf(java.util.concurrent.ExecutionException.class)
+                        .hasCauseInstanceOf(com.nextora.workspace.common.api.RequestFailure.class)
+                        .satisfies(e -> assertThat(
+                                ((com.nextora.workspace.common.api.RequestFailure) e.getCause()).code())
+                                .isEqualTo("CV_STORAGE_UNAVAILABLE"));
+
+                assertThat(exited.getCount()).isEqualTo(1);
+                assertThat(deletion.cleanPending(id)).isTrue();
+                assertThat(files.original(owner, epoch, key)).doesNotExist();
+                assertThat(row(id)).containsEntry("lifecycle", "deleted");
+                assertThat(row(id).get("extracted_text")).isNull();
+            } finally {
+                release.countDown();
+            }
+            assertThat(exited.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(reading.isDone()).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> reading.get(3, java.util.concurrent.TimeUnit.SECONDS))
+                    .isInstanceOf(java.util.concurrent.ExecutionException.class)
+                    .hasCauseInstanceOf(com.nextora.workspace.common.api.RequestFailure.class);
+        }
+    }
+
+    @Test
+    void abandonedReadDoesNotReleaseAnotherLiveReadLeaseForSameFile() throws Exception {
+        UUID owner = currentUser.userId();
+        UUID id = UUID.randomUUID();
+        UUID key = files.newKey();
+        long epoch = gate.currentEpoch();
+        byte[] bytes = {4, 5, 6};
+        try (var staged = files.stage(owner, epoch, key, new java.io.ByteArrayInputStream(bytes))) { staged.place(); }
+        cvs.insert(owner, epoch, id, key, "shared.pdf", null, null,
+                new CvTextExtractor.Extraction(CvTextExtractor.Format.PDF, "test text"));
+        jdbc.sql("CREATE TABLE IF NOT EXISTS evidence_cleanup_probe(cv_id uuid, confirmed boolean)").update();
+        var entered = new java.util.concurrent.CountDownLatch(2);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var exited = new java.util.concurrent.CountDownLatch(2);
+        org.mockito.Mockito.doAnswer(call -> {
+            entered.countDown();
+            while (true) {
+                try {
+                    if (release.await(30, java.util.concurrent.TimeUnit.SECONDS)) break;
+                    throw new AssertionError("Read not released");
+                } catch (InterruptedException ignored) {
+                    // Keep both workers blocked until the test releases them.
+                }
+            }
+            try {
+                return call.callRealMethod();
+            } finally {
+                exited.countDown();
+            }
+        }).when(files).read(owner, epoch, key);
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var firstDone = new java.util.concurrent.CountDownLatch(1);
+            var first = executor.submit(() -> {
+                try { return service.download(id); } finally { firstDone.countDown(); }
+            });
+            var second = executor.submit(() -> service.download(id));
+            try {
+                assertThat(entered.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                UUID action = UUID.randomUUID();
+                var token = grants.issue(owner, "fixture", "cv_delete", id, action, null,
+                        com.nextora.workspace.common.approval.IntentFingerprint.cvDelete(id, action));
+                deletion.begin(id, action, token, "fixture");
+                assertThat(deletion.cleanPending(id)).isFalse();
+
+                assertThat(first.cancel(true)).isTrue();
+                assertThat(firstDone.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(deletion.cleanPending(id)).isFalse();
+                assertThat(files.original(owner, epoch, key)).exists();
+            } finally {
+                release.countDown();
+            }
+            assertThat(exited.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            try (var response = second.get(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                assertThat(response.bytes).isEqualTo(bytes);
+                assertThat(deletion.cleanPending(id)).isTrue();
+                assertThat(files.original(owner, epoch, key)).doesNotExist();
+            }
+        }
+    }
+
+    @Test
+    void stalledReadsKeepTheirWorkerSlotsUntilExitThenReleaseThem() throws Exception {
+        UUID owner = currentUser.userId();
+        UUID id = UUID.randomUUID();
+        UUID key = files.newKey();
+        long epoch = gate.currentEpoch();
+        byte[] bytes = {7, 8, 9};
+        try (var staged = files.stage(owner, epoch, key, new java.io.ByteArrayInputStream(bytes))) { staged.place(); }
+        cvs.insert(owner, epoch, id, key, "busy.pdf", null, null,
+                new CvTextExtractor.Extraction(CvTextExtractor.Format.PDF, "test text"));
+        var entered = new java.util.concurrent.CountDownLatch(4);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var exited = new java.util.concurrent.CountDownLatch(4);
+        org.mockito.Mockito.doAnswer(call -> {
+            entered.countDown();
+            while (true) {
+                try {
+                    if (release.await(30, java.util.concurrent.TimeUnit.SECONDS)) break;
+                    throw new AssertionError("Read not released");
+                } catch (InterruptedException ignored) {
+                    // Keep stalled workers alive to exercise the worker-slot cap.
+                }
+            }
+            try {
+                return call.callRealMethod();
+            } finally {
+                exited.countDown();
+            }
+        }).when(files).read(owner, epoch, key);
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var stalled = new java.util.ArrayList<java.util.concurrent.Future<CvContentReader.Download>>();
+            try {
+                for (int i = 0; i < 4; i++) stalled.add(executor.submit(() -> service.download(id)));
+                assertThat(entered.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                for (var reading : stalled) {
+                    org.assertj.core.api.Assertions.assertThatThrownBy(
+                                    () -> reading.get(8, java.util.concurrent.TimeUnit.SECONDS))
+                            .isInstanceOf(java.util.concurrent.ExecutionException.class)
+                            .satisfies(e -> assertThat(
+                                    ((com.nextora.workspace.common.api.RequestFailure) e.getCause()).code())
+                                    .isEqualTo("CV_STORAGE_UNAVAILABLE"));
+                }
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.download(id))
+                        .isInstanceOf(com.nextora.workspace.common.api.RequestFailure.class)
+                        .satisfies(e -> assertThat(
+                                ((com.nextora.workspace.common.api.RequestFailure) e).code())
+                                .isEqualTo("CV_BUSY"));
+                assertThat(exited.getCount()).isEqualTo(4);
+            } finally {
+                release.countDown();
+            }
+            assertThat(exited.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            try (var recovered = executor.submit(() -> service.download(id)).get(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                assertThat(recovered.bytes).isEqualTo(bytes);
+            }
+        }
+        Files.deleteIfExists(files.original(owner, epoch, key));
+    }
+
+    @Test
     void admissionRollbackDoesNotLeaveAReadLeaseBehind() throws Exception {
         UUID owner = currentUser.userId();
         UUID id = UUID.randomUUID();

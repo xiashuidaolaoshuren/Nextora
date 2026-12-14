@@ -13,9 +13,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
-/** Separate in-flight file leases from response buffers, so a slow client never holds a file open. */
+/** Keeps file reads, deletion leases and response buffers separate so a stalled read cannot block cleanup. */
 final class CvContentReader {
     private final CvFileStore files;
     private final Semaphore readers = new Semaphore(4);
@@ -24,52 +25,67 @@ final class CvContentReader {
 
     CvContentReader(CvFileStore files) { this.files = files; }
 
+    /** One admitted read. Its deletion lease ends when the bounded wait ends, not when the worker exits. */
+    record Admission(CvRepository.FileRef ref, Lease lease) {}
+
     // Called under the owner gate before releasing the availability snapshot.
-    CvRepository.FileRef admit(CvRepository.FileRef ref) {
+    Admission admit(CvRepository.FileRef ref) {
         if (!readers.tryAcquire()) throw busy();
         active.merge(ref.key(), 1, Integer::sum);
+        var lease = new Lease(ref.key());
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
-                if (status != STATUS_COMMITTED) releaseRead(ref.key());
+                if (status != STATUS_COMMITTED) {
+                    lease.release();
+                    readers.release();
+                }
             }
         });
-        return ref;
+        return new Admission(ref, lease);
     }
 
     boolean reading(UUID key) { return active.containsKey(key); }
 
-    Download read(UUID owner, Supplier<CvRepository.FileRef> admit) {
+    Download read(UUID owner, Supplier<Admission> admit) {
         if (!buffers.tryAcquire()) throw busy();
         try {
-            var ref = admit.get();
+            var admission = admit.get();
+            var ref = admission.ref();
+            var lease = admission.lease();
             var result = new CompletableFuture<byte[]>();
             Thread worker;
             try {
                 worker = Thread.startVirtualThread(() -> {
                     try {
                         byte[] bytes = files.read(owner, ref.epoch(), ref.key());
-                        releaseRead(ref.key());
                         result.complete(bytes);
                     } catch (IOException | RuntimeException e) {
-                        releaseRead(ref.key());
                         result.completeExceptionally(e);
+                    } finally {
+                        readers.release();
                     }
                 });
             } catch (RuntimeException e) {
-                releaseRead(ref.key());
+                lease.release();
+                readers.release();
                 throw e;
             }
             try {
-                return new Download(ref, result.get(5, TimeUnit.SECONDS));
+                byte[] bytes = result.get(5, TimeUnit.SECONDS);
+                return new Download(ref, bytes);
             } catch (InterruptedException e) {
+                abandon(result);
                 worker.interrupt();
                 Thread.currentThread().interrupt();
                 throw CvService.storageUnavailable();
             } catch (TimeoutException e) {
+                abandon(result);
                 worker.interrupt();
                 throw CvService.storageUnavailable();
             } catch (ExecutionException e) {
                 throw CvService.storageUnavailable();
+            } finally {
+                lease.release();
             }
         } catch (RuntimeException e) {
             buffers.release();
@@ -77,9 +93,22 @@ final class CvContentReader {
         }
     }
 
-    private void releaseRead(UUID key) {
-        active.computeIfPresent(key, (id, count) -> count == 1 ? null : count - 1);
-        readers.release();
+    // Detaches the worker from the response so late bytes are dropped instead of delivered.
+    private static void abandon(CompletableFuture<byte[]> result) {
+        result.complete(null);
+    }
+
+    private final class Lease {
+        private final UUID key;
+        private final AtomicBoolean released = new AtomicBoolean();
+
+        private Lease(UUID key) { this.key = key; }
+
+        void release() {
+            if (released.compareAndSet(false, true)) {
+                active.computeIfPresent(key, (id, count) -> count == 1 ? null : count - 1);
+            }
+        }
     }
 
     private static RequestFailure busy() { return new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "CV_BUSY"); }
