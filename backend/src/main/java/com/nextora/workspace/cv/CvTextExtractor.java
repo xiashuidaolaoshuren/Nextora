@@ -53,30 +53,51 @@ class CvTextExtractor {
 
     private final Path scratch;
     private final Duration deadline;
+    private final Duration grace;
+    private final Object cleanupLock = new Object();
+    private Retained retained;
+
+    private record Retained(Process process, Path run) {}
 
     CvTextExtractor(Path scratch) {
         this(scratch, Duration.ofSeconds(15));
     }
 
     CvTextExtractor(Path scratch, Duration deadline) {
+        this(scratch, deadline, Duration.ofSeconds(1));
+    }
+
+    CvTextExtractor(Path scratch, Duration deadline, Duration grace) {
         this.scratch = scratch;
         this.deadline = deadline;
+        this.grace = grace;
     }
 
     synchronized Extraction extract(Path file, String suffix) throws IOException {
+        if (!reapStopped()) throw new IOException("CV parser is still stopping");
         Files.createDirectories(scratch);
         Path run = Files.createTempDirectory(scratch, "cv-parse-");
+        boolean kept = false;
+        Process process = null;
+        Throwable primary = null;
         try {
+            Path input = run.resolve("input");
+            copyInput(file, input);
             Path result = run.resolve("result");
-            ProcessBuilder builder = new ProcessBuilder(command(file, suffix, run, result));
+            ProcessBuilder builder = new ProcessBuilder(command(input, suffix, run, result));
             builder.environment().clear();
             builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
             builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-            Process process = builder.start();
+            process = launch(builder);
             try {
-                boolean finished = process.waitFor(deadline);
+                boolean finished = process.waitFor(deadline.toNanos(), java.util.concurrent.TimeUnit.NANOSECONDS);
                 if (!finished) {
-                    stop(process);
+                    process.destroyForcibly();
+                    if (!process.waitFor(grace.toNanos(), java.util.concurrent.TimeUnit.NANOSECONDS)) {
+                        retain(process, run);
+                        kept = true;
+                        throw new IOException("CV parser did not stop");
+                    }
                 }
                 if (finished && process.exitValue() == 2) {
                     return new Extraction(null, null);
@@ -92,13 +113,54 @@ class CvTextExtractor {
                 String text = Files.readString(result);
                 return new Extraction(format, text.codePointCount(0, text.length()) <= MAX_TEXT ? text : null);
             } catch (InterruptedException e) {
-                stop(process);
+                process.destroyForcibly();
+                retain(process, run);
+                kept = true;
                 Thread.currentThread().interrupt();
                 throw new IOException("CV parser interrupted");
             }
+        } catch (IOException | RuntimeException | Error e) {
+            primary = e;
+            throw e;
         } finally {
-            removeScratch(run);
+            if (!kept) {
+                try {
+                    deleteScratch(run);
+                } catch (IOException cleanup) {
+                    retain(process, run);
+                    if (primary == null) throw cleanup;
+                }
+            }
         }
+    }
+
+    /** Retries only a retained run whose worker has exited; never waits for a process or a running parse. */
+    boolean reapStopped() {
+        synchronized (cleanupLock) {
+            if (retained == null) return true;
+            if (retained.process() != null && retained.process().isAlive()) return false;
+            try {
+                deleteScratch(retained.run());
+            } catch (IOException e) {
+                return false;
+            }
+            retained = null;
+            return true;
+        }
+    }
+
+    void deleteScratch(Path run) throws IOException {
+        removeScratch(run);
+    }
+
+    private void retain(Process process, Path run) {
+        synchronized (cleanupLock) {
+            retained = new Retained(process, run);
+        }
+    }
+
+    Process launch(ProcessBuilder builder) throws IOException {
+        return builder.start();
     }
 
     List<String> command(Path file, String suffix, Path run, Path result) {
@@ -128,9 +190,16 @@ class CvTextExtractor {
         return command;
     }
 
-    private static void stop(Process process) {
-        process.destroyForcibly();
-        process.onExit().join();
+    private static void copyInput(Path source, Path target) throws IOException {
+        try (var in = Files.newInputStream(source); var out = Files.newOutputStream(target)) {
+            byte[] buffer = new byte[8192];
+            long total = 0;
+            for (int read; (read = in.read(buffer)) != -1; ) {
+                total += read;
+                if (total > CvFileStore.MAX_BYTES) throw new IOException("CV file exceeds the parser input limit");
+                out.write(buffer, 0, read);
+            }
+        }
     }
 
     void reconcileScratch() throws IOException {
@@ -145,10 +214,12 @@ class CvTextExtractor {
     }
 
     private static void removeScratch(Path run) throws IOException {
-        try (var entries = Files.walk(run)) {
-            for (Path entry : entries.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(entry);
-            }
+        java.util.List<Path> entries;
+        try (var walk = Files.walk(run)) {
+            entries = walk.sorted(Comparator.reverseOrder()).toList();
+        }
+        for (Path entry : entries) {
+            Files.deleteIfExists(entry);
         }
     }
 

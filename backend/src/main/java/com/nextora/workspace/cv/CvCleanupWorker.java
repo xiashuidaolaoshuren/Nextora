@@ -23,12 +23,14 @@ class CvCleanupWorker {
     private final CurrentUser currentUser;
     private final CvRepository repository;
     private final CvDeletionService deletion;
+    private final CvService cvs;
     private UUID cursor;
 
-    CvCleanupWorker(CurrentUser currentUser, CvRepository repository, CvDeletionService deletion) {
+    CvCleanupWorker(CurrentUser currentUser, CvRepository repository, CvDeletionService deletion, CvService cvs) {
         this.currentUser = currentUser;
         this.repository = repository;
         this.deletion = deletion;
+        this.cvs = cvs;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -49,7 +51,12 @@ class CvCleanupWorker {
         }
     }
 
-    private void scan() {
+    void scan() {
+        try {
+            cvs.retryParserCleanup();
+        } catch (RuntimeException e) {
+            LoggerFactory.getLogger(CvCleanupWorker.class).debug("CV_PARSER_CLEANUP_RETRY_NEEDED");
+        }
         try {
             var ids = repository.pendingAfter(currentUser.userId(), cursor);
             for (UUID id : ids) {

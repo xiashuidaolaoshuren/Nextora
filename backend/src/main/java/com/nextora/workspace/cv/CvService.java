@@ -55,6 +55,10 @@ public class CvService implements SmartInitializingSingleton {
         }
     }
 
+    void retryParserCleanup() {
+        extractor.reapStopped();
+    }
+
     CvDtos.Available upload(MultipartFile file, String label, UUID parent) {
         if (file.isEmpty()) throw invalid("file", "BLANK");
         if (file.getSize() > CvFileStore.MAX_BYTES) throw tooLarge();
