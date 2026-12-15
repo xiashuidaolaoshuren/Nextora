@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { issueConfirmation } from '../common/confirmation'
 import type { operations } from '../../api/schema'
-import { CV_VERSIONS_QUERY_KEY } from './useCvVersions'
+import { CV_VERSIONS_QUERY_KEY, type CvVersion } from './useCvVersions'
 
 // Uploads are multipart. The body is a FormData, so the browser sets the boundary; no Content-Type is set here.
 export function useUploadCv() {
@@ -113,6 +113,19 @@ export function useDeleteCv(cvVersionId: string, attempt: { current: DeleteAttem
       attempt.current = null
       return data
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: CV_VERSIONS_QUERY_KEY }),
+    onSuccess: async (pending) => {
+      await queryClient.cancelQueries({ queryKey: CV_VERSIONS_QUERY_KEY })
+      queryClient.setQueryData<CvVersion[]>(CV_VERSIONS_QUERY_KEY, (old) => {
+        if (!old) return old
+        let changed = false
+        const next = old.map((cv) => {
+          if (cv.id !== cvVersionId || cv.lifecycle === 'deleted') return cv
+          changed = true
+          return { id: pending?.id ?? cvVersionId, lifecycle: 'deletion_pending' as const }
+        })
+        return changed ? next : old
+      })
+      await queryClient.invalidateQueries({ queryKey: CV_VERSIONS_QUERY_KEY })
+    },
   })
 }

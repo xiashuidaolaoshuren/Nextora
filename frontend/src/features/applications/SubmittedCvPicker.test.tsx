@@ -88,6 +88,29 @@ describe('submitted CV picker', () => {
     expect(api.requests.find((r) => r.method === 'PATCH')?.body).toEqual({ submittedCvVersionId: CV_ACTIVE })
   })
 
+  it('shows a pending pinned CV by its marker and does not offer a pending CV for new selection', async () => {
+    const pendingId = '33333333-3333-4333-8333-333333333334'
+    const api = installMockApi()
+    api.on('GET', '/applications', () => ({ body: [application(pendingId)] }))
+    api.on('GET', `/applications/${APP_ID}`, () => ({ body: application(pendingId) }))
+    api.on('GET', `/applications/${APP_ID}/events`, () => ({ body: [] }))
+    api.on('GET', '/cv-versions', () => ({
+      body: [
+        ...cvs.filter((cv) => cv.id === CV_ACTIVE),
+        { id: '33333333-3333-4333-8333-333333333335', lifecycle: 'deletion_pending' },
+        { id: pendingId, lifecycle: 'deletion_pending' },
+      ],
+    }))
+    renderAt(<ApplicationsPage />, { path: `/applications/${APP_ID}`, routePattern: '/applications/:applicationId' })
+
+    const sheet = await screen.findByRole('dialog', { name: 'Data analyst' })
+    const picker = await within(sheet).findByLabelText('CV you submitted')
+    const options = within(picker).getAllByRole('option')
+    expect(options.map((option) => option.textContent)).toEqual(['Unknown: not recorded', 'Backend (default)', 'Deleting…'])
+    expect(options[2]).toBeDisabled()
+    expect(picker).toHaveValue(pendingId)
+  })
+
   it('never pins the default automatically', async () => {
     const api = installMockApi()
     openSheet(api, null)

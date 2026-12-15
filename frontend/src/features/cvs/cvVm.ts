@@ -64,9 +64,9 @@ export function pinLabel(pinnedId: string | null, list: CvVersion[] | undefined)
   return { kind: 'deleted' }
 }
 
-// Low or no extracted text: keep the file, skip suggestions, and point to manual Evidence instead.
+// Without ready extracted text: keep the file, skip suggestions, and point to manual Evidence instead.
 export function needsManualEvidence(cv: CvVersion): boolean {
   return cv.lifecycle === 'active' || cv.lifecycle === 'archived'
-    ? cv.extractionState === 'low_text' || cv.extractionState === 'no_text'
+    ? cv.extractionState !== 'ready'
     : false
 }

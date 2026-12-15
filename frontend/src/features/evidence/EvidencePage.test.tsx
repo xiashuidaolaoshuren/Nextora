@@ -107,6 +107,110 @@ describe('reviewing a suggestion', () => {
   })
 })
 
+describe('Evidence provenance lookup', () => {
+  const unavailable = {
+    status: 503,
+    body: { type: 'about:blank', title: 'Unavailable', status: 503, code: 'CV_STORAGE_UNAVAILABLE' },
+  }
+
+  it('shows loading while the CV list has not arrived, without calling the CV deleted', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => new Promise(() => {}))
+    api.on('GET', '/evidence', () => ({ body: [suggested] }))
+
+    renderAt(<EvidencePage />, { path: '/evidence', routePattern: '/evidence/*' })
+
+    expect(await screen.findByRole('heading', { name: 'Data intern at Lantau Retail' })).toBeInTheDocument()
+    expect(screen.getByText('Loading CV source…')).toBeInTheDocument()
+    expect(screen.queryByText('From a deleted CV')).not.toBeInTheDocument()
+  })
+
+  it('shows loading on the detail route while the CV list has not arrived', async () => {
+    const itemId = '00000000-0000-0000-0000-0000000000a1'
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => new Promise(() => {}))
+    api.on('GET', `/evidence/${itemId}`, () => ({ body: { ...suggested, id: itemId, title: 'Card A' } }))
+
+    renderAt(<EvidencePage />, { path: `/evidence/${itemId}`, routePattern: '/evidence/*' })
+
+    expect(await screen.findByRole('heading', { name: 'Card A' })).toBeInTheDocument()
+    expect(screen.getByText('Loading CV source…')).toBeInTheDocument()
+    expect(screen.queryByText('From a deleted CV')).not.toBeInTheDocument()
+  })
+
+  it('shows a neutral unavailable source when the CV lookup fails and keeps review available', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => unavailable)
+    api.on('GET', '/evidence', () => ({ body: [suggested] }))
+
+    renderAt(<EvidencePage />, { path: '/evidence', routePattern: '/evidence/*' })
+
+    expect(await screen.findByRole('heading', { name: 'Data intern at Lantau Retail' })).toBeInTheDocument()
+    expect(screen.getByText('Source CV unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('From a deleted CV')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+  })
+
+  it('shows a neutral unavailable source when a successful list does not contain the source CV', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => ({ body: [] }))
+    api.on('GET', '/evidence', () => ({ body: [suggested] }))
+
+    renderAt(<EvidencePage />, { path: '/evidence', routePattern: '/evidence/*' })
+
+    expect(await screen.findByRole('heading', { name: 'Data intern at Lantau Retail' })).toBeInTheDocument()
+    expect(screen.getByText('Source CV unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('From a deleted CV')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+  })
+
+  it('labels a pending CV without a name instead of calling it deleted', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => ({ body: [{ ...cv, lifecycle: 'deletion_pending' }] }))
+    api.on('GET', '/evidence', () => ({ body: [suggested] }))
+
+    renderAt(<EvidencePage />, { path: '/evidence', routePattern: '/evidence/*' })
+
+    expect(await screen.findByText('Source CV is being deleted')).toBeInTheDocument()
+    expect(screen.queryByText('From a deleted CV')).not.toBeInTheDocument()
+    expect(screen.queryByText('From CV: Backend 2026')).not.toBeInTheDocument()
+  })
+
+  it('calls a CV deleted only when the list has an explicit deleted marker', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => ({
+      body: [{ ...cv, lifecycle: 'deleted', deletedAt: '2026-12-01T00:00:00Z' }],
+    }))
+    api.on('GET', '/evidence', () => ({ body: [suggested] }))
+
+    renderAt(<EvidencePage />, { path: '/evidence', routePattern: '/evidence/*' })
+
+    expect(await screen.findByText('From a deleted CV')).toBeInTheDocument()
+  })
+
+  it('keeps manual provenance while the CV lookup is loading', async () => {
+    const manual = { ...suggested, source: 'manual', cvVersionId: null }
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => new Promise(() => {}))
+    api.on('GET', '/evidence', () => ({ body: [manual] }))
+
+    renderAt(<EvidencePage />, { path: '/evidence', routePattern: '/evidence/*' })
+
+    expect(await screen.findByText('Added by you')).toBeInTheDocument()
+    expect(screen.queryByText('Loading CV source…')).not.toBeInTheDocument()
+  })
+
+  it('uses the CV display name when its label is blank', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => ({ body: [{ ...cv, label: '   ' }] }))
+    api.on('GET', '/evidence', () => ({ body: [suggested] }))
+
+    renderAt(<EvidencePage />, { path: '/evidence', routePattern: '/evidence/*' })
+
+    expect(await screen.findByText('From CV: resume.pdf')).toBeInTheDocument()
+  })
+})
+
 describe('Evidence detail', () => {
   const itemId = '00000000-0000-0000-0000-00000000000a'
   const missingId = '00000000-0000-0000-0000-0000000000ff'

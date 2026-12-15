@@ -5,7 +5,7 @@ import type { ProblemBody } from '../../api/problem'
 import { useT } from '../../i18n/useT'
 import { useCvVersions } from '../cvs/useCvVersions'
 import { EvidenceCard } from './EvidenceCard'
-import { toEvidenceVm } from './evidenceVm'
+import { cvLookup, toEvidenceVm } from './evidenceVm'
 import { useEvidenceItem } from './useEvidence'
 
 // One Evidence Item by ID. Opened from a link, for example a citation; a missing or foreign ID shows not-found.
@@ -23,7 +23,7 @@ export function EvidenceDetail({ evidenceId }: { evidenceId: string }) {
       </p>
       {item.isError ? <ErrorNotice problem={item.error as ProblemBody} /> : null}
       {item.data ? (
-        <EvidenceCard item={toEvidenceVm(item.data, cvs.data)} onReviewing={() => undefined} />
+        <EvidenceCard item={toEvidenceVm(item.data, cvLookup(cvs))} onReviewing={() => undefined} />
       ) : null}
     </div>
   )

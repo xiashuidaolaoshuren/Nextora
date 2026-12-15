@@ -77,4 +77,36 @@ describe('CVsPage', () => {
     const deleted = screen.getByText('Deleted CV').closest('article') as HTMLElement
     expect(within(deleted).getByText(/confirmed from it was kept/i)).toBeInTheDocument()
   })
+
+  it('points a failed extraction to manual Evidence without offering suggestions', async () => {
+    const api = installMockApi()
+    api.on('GET', '/workspace', () => ({
+      body: {
+        storage: 'local',
+        model: { available: true, provider: 'Anthropic', model: 'example-model' },
+        disclosureVersion: 1,
+      },
+    }))
+    api.on('GET', '/cv-versions', () => ({
+      body: [
+        {
+          ...base,
+          id: 'cv-failed',
+          lifecycle: 'active',
+          label: 'Damaged',
+          extractionState: 'failed',
+          isDefault: false,
+        },
+      ],
+    }))
+
+    renderAt(<CVsPage />, { path: '/cvs' })
+
+    const failed = (await screen.findByText('Damaged')).closest('article') as HTMLElement
+    expect(within(failed).getByText(/text could not be extracted/i)).toBeInTheDocument()
+    expect(within(failed).queryByText(/scanned pdf/i)).not.toBeInTheDocument()
+    expect(within(failed).getByRole('link', { name: /add evidence manually/i })).toHaveAttribute('href', '/evidence')
+    expect(within(failed).queryByRole('button', { name: /suggest evidence/i })).not.toBeInTheDocument()
+    expect(within(failed).getByRole('button', { name: 'Open original' })).toBeInTheDocument()
+  })
 })

@@ -75,7 +75,7 @@ export function CvRow({ cv }: { cv: CvVersion }) {
         {needsManualEvidence(cv) ? (
           <p className="banner b-unknown">
             <InfoIcon />
-            {t('cvs.lowText.body')}
+            {t(vm.extractionState === 'failed' ? 'cvs.failedText.body' : 'cvs.lowText.body')}
             <Link className="link" to="/evidence">
               {t('cvs.lowText.link')}
             </Link>

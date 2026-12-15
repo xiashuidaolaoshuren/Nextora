@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockApi } from '../../test/mockApi'
 import { renderAt } from '../../test/renderApp'
@@ -79,6 +79,43 @@ describe('permanent CV deletion', () => {
     const deleteRequest = api.requests.find((r) => r.method === 'DELETE')
     expect(deleteRequest?.headers.get('x-confirmation-token')).toBe('token-1')
     expect(deleteRequest?.headers.get('x-action-id')).toBe((issued?.body as { actionId: string }).actionId)
+  })
+
+  it('shows a pending marker immediately after acceptance and keeps polling when refresh fails', async () => {
+    const api = installMockApi()
+    const other = { ...row, id: 'cv-2', label: 'Second CV' }
+    let phase: 'initial' | 'failing' | 'deleted' = 'initial'
+    api.on('GET', '/cv-versions', () => {
+      if (phase === 'initial') return { body: [row, other] }
+      if (phase === 'failing') {
+        return { status: 503, body: { type: 'about:blank', title: 'Unavailable', status: 503, code: 'CV_STORAGE_UNAVAILABLE' } }
+      }
+      return { body: [{ id: 'cv-1', lifecycle: 'deleted', deletedAt: '2026-12-01T00:00:00Z' }, other] }
+    })
+    api.on('GET', '/applications', () => ({ body: [] }))
+    api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-1' } }))
+    api.on('POST', '/confirmations', () => ({ body: { confirmationToken: 'token-1' } }))
+    api.on('DELETE', '/cv-versions/cv-1', () => ({ status: 202, body: { id: 'cv-1', lifecycle: 'deletion_pending' } }))
+    renderAt(<CVsPage />, { path: '/cvs' })
+
+    const active = (await screen.findByText('Backend 2026')).closest('article') as HTMLElement
+    fireEvent.click(within(active).getByRole('button', { name: 'Delete permanently…' }))
+    fireEvent.change(await screen.findByLabelText('Type the CV name to confirm'), { target: { value: 'Backend 2026' } })
+    phase = 'failing'
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+
+    const pending = (await screen.findByText('Deleting…')).closest('article') as HTMLElement
+    expect(pending).toHaveAttribute('aria-disabled', 'true')
+    expect(within(pending).queryByText('Backend 2026')).not.toBeInTheDocument()
+    expect(within(pending).getByRole('button', { name: 'Unavailable' })).toBeDisabled()
+    expect(within(pending).queryByRole('button', { name: 'Suggest evidence with Claude' })).not.toBeInTheDocument()
+    expect(screen.getByText('Second CV')).toBeInTheDocument()
+    expect(api.requests.some((r) => r.method === 'DELETE' && r.path === '/cv-versions/cv-1')).toBe(true)
+
+    phase = 'deleted'
+    await waitFor(() => expect(screen.getByText('Deleted CV')).toBeInTheDocument(), { timeout: 5000 })
+    expect(screen.queryByText('Deleting…')).not.toBeInTheDocument()
+    expect(screen.getByText('Second CV')).toBeInTheDocument()
   })
 
   it('retries a failed delete with the same action id and token', async () => {

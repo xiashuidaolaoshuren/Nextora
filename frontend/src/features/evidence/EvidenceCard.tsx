@@ -23,12 +23,25 @@ export function EvidenceCard({ item, onReviewing }: { item: EvidenceVm; onReview
   const [withdrawing, setWithdrawing] = useState(false)
   const failure = (review.isError ? review.error : null) ?? (patch.isError ? patch.error : null)
   let source: string
-  if (item.source.kind === 'manual') {
-    source = t('evidence.source.manual')
-  } else if (item.source.kind === 'cv') {
-    source = t('evidence.source.cv', { name: item.source.name })
-  } else {
-    source = t('evidence.source.deletedCv')
+  switch (item.source.kind) {
+    case 'manual':
+      source = t('evidence.source.manual')
+      break
+    case 'cv':
+      source = t('evidence.source.cv', { name: item.source.name })
+      break
+    case 'cv_loading':
+      source = t('evidence.source.cvLoading')
+      break
+    case 'cv_pending':
+      source = t('evidence.source.cvPending')
+      break
+    case 'cv_unavailable':
+      source = t('evidence.source.cvUnavailable')
+      break
+    case 'cv_deleted':
+      source = t('evidence.source.deletedCv')
+      break
   }
 
   // Confirming with no edits sends no edits field, so the server keeps the Item exactly as it was.

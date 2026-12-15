@@ -8,7 +8,7 @@ import type { MessageId } from '../../i18n/messages'
 import { useCvVersions } from '../cvs/useCvVersions'
 import { EvidenceCard } from './EvidenceCard'
 import { EvidenceDetail } from './EvidenceDetail'
-import { KINDS, KIND_TITLE, toEvidenceVm, type EvidenceVm } from './evidenceVm'
+import { cvLookup, KINDS, KIND_TITLE, toEvidenceVm, type EvidenceVm } from './evidenceVm'
 import { ManualEvidenceDialog } from './ManualEvidenceDialog'
 import { useEvidence } from './useEvidence'
 
@@ -45,7 +45,7 @@ function EvidenceLibrary() {
   const cvs = useCvVersions()
   const [tab, setTab] = useState<Tab>('review')
   const [adding, setAdding] = useState(false)
-  const items = (evidence.data ?? []).map((item) => toEvidenceVm(item, cvs.data))
+  const items = (evidence.data ?? []).map((item) => toEvidenceVm(item, cvLookup(cvs)))
   const counts: Record<Tab, number> = {
     review: items.filter((item) => item.status === TAB_STATUS.review).length,
     confirmed: items.filter((item) => item.status === TAB_STATUS.confirmed).length,

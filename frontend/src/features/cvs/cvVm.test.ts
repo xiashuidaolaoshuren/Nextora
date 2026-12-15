@@ -68,9 +68,10 @@ describe('pinLabel', () => {
 })
 
 describe('needsManualEvidence', () => {
-  it('points to manual Evidence only for low or no extracted text', () => {
+  it('points to manual Evidence for any CV without ready extracted text', () => {
     expect(needsManualEvidence(available({ extractionState: 'low_text' }))).toBe(true)
     expect(needsManualEvidence(available({ extractionState: 'no_text' }))).toBe(true)
+    expect(needsManualEvidence(available({ extractionState: 'failed' }))).toBe(true)
     expect(needsManualEvidence(available({ extractionState: 'ready' }))).toBe(false)
   })
 })
