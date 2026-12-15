@@ -21,7 +21,7 @@ The first user is the author. The product is designed so that other users can be
 | Frontend | React, TypeScript, Tailwind CSS, shadcn/ui |
 | Backend | Java (current LTS) with Spring Boot, TypeScript on the frontend |
 | Database | PostgreSQL, with Flyway migrations |
-| AI provider | Provider-agnostic gateway, Claude as default |
+| AI provider | Provider-agnostic gateway, Claude as default; DeepSeek selectable for development (section 7.7) |
 | Work Permission | Hong Kong first; self-reported separately from permanent residency and visa status |
 | Graduate-program checks | Explicit graduation windows and mandatory caps on total full-time work experience; no Career Stage label |
 | Interface language | English only in this spec, but built for translation from the start (§9.1). Hong Kong Traditional and Simplified Chinese interfaces are a planned next milestone. See ADR-0007 |
@@ -59,7 +59,7 @@ flowchart LR
     UI["React app"] -->|"REST + OpenAPI"| API["Spring Boot application"]
     API --> DB[("PostgreSQL")]
     API -->|"explicit user-initiated action only"| GW["LLM gateway"]
-    GW --> LLM["Model provider (Claude default)"]
+    GW --> LLM["Model provider (Claude default, DeepSeek optional)"]
 ```
 
 One Spring Boot application (a modular monolith), one PostgreSQL database, run locally through Docker Compose. No message queue, no separate services.
@@ -207,12 +207,16 @@ Record the submitted CV version when known and pin that version to the attempt; 
 
 The only module that imports a provider client. It exposes task-shaped methods (extract job fields, propose evidence from CV text, map requirements to evidence), not a generic chat call.
 
-- **Provider interface:** one interface with a Claude implementation. Adding another provider means adding an implementation, not changing callers.
+- **Provider interface:** one interface with two implementations: Claude (the default) and DeepSeek (intended for development and evaluation runs, where its low cost allows many calls). Adding another provider means adding an implementation, not changing callers.
+- **Provider selection:** the environment variable `NEXTORA_LLM_PROVIDER` (`anthropic` or `deepseek`; default `anthropic`) selects the implementation at startup. An unrecognized value is a startup error, not a silent fallback. Exactly one provider is active at a time.
+- **Provider identity is single-sourced:** the provider name and model shown in the consent disclosure, checked by the intent fingerprint, reported in model status and written to `llm_call_log` all come from the active provider setting, never from a constant or from the model name a provider echoes back. An approval granted under one provider is rejected under another. Model names must be real identifiers of the active provider; compatibility aliases (such as a `claude-*` name sent to DeepSeek, which DeepSeek silently remaps) are not accepted.
+- **Output-schema support varies:** a provider may not enforce the task schema (DeepSeek's Anthropic-compatible endpoint ignores `output_config.format`). The adapter then states the schema in the prompt, and the gateway's validation and bounded retry below remain the only guarantee. Provider-side reasoning ("thinking") is disabled for these single-call tasks where the provider allows it.
+- **Data destination:** switching provider changes who receives CV and job text. The disclosure must name the active provider before every action, as the consent boundary requires.
 - **Consent boundary:** each provider-backed action requires an explicit user request; identify the provider, purpose and categories of data to be sent before the action. Retries are bounded within that same action; uploads, pastes and input changes never initiate calls.
 - **Structured output:** each task defines a schema; responses are parsed and validated, with a bounded number of retries (default 2) on invalid output.
 - **Prompts:** stored as versioned templates; the version is recorded on every call.
 - **Logging:** every call writes an `llm_call_log` row. Job and CV text are not written to application logs.
-- **Configuration:** API key and model name come from environment variables. A missing key puts the app in "no model" mode: the model-dependent actions are disabled with a clear message, and everything else works.
+- **Configuration:** provider choice, API key and model name come from environment variables (`NEXTORA_LLM_PROVIDER`; `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`, or `DEEPSEEK_API_KEY` and `DEEPSEEK_MODEL`). A missing key for the active provider puts the app in "no model" mode: the model-dependent actions are disabled with a clear message, and everything else works.
 
 ## 8. API surface
 
