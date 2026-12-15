@@ -36,6 +36,22 @@ public class ProblemMapper {
                 HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", request.getRequestURI(), ex.errors());
     }
 
+    @ExceptionHandler(RequestFailure.class)
+    public ResponseEntity<ApiProblem> requestFailure(RequestFailure ex, HttpServletRequest request) {
+        return problem(ex.status(), ex.code(), request.getRequestURI());
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiProblem> uploadTooLarge(HttpServletRequest request) {
+        return problem(HttpStatus.PAYLOAD_TOO_LARGE, "CV_TOO_LARGE", request.getRequestURI());
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<ApiProblem> invalidMultipart(HttpServletRequest request) {
+        return validationOrProblem(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", request.getRequestURI(),
+                java.util.List.of(new FieldError("file", "INVALID_MULTIPART")));
+    }
+
     @ExceptionHandler(ForbiddenInteractionException.class)
     public ResponseEntity<ApiProblem> forbidden(HttpServletRequest request) {
         return validationOrProblem(

@@ -9,3 +9,8 @@ frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
 backend/src/main/resources/static/
+
+# Eclipse project metadata
+.classpath
+.project
+.settings/

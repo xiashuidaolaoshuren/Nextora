@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "hiringCompany", "posterName", "posterType", "district", "workMode", "salaryMinHkdMonthly", "salaryMaxHkdMonthly", "deadline", "employmentType", "experienceLevel", "conditions", "requirements"],
+  "properties": {
+    "title": {"$ref": "#/$defs/quotedText"},
+    "hiringCompany": {"$ref": "#/$defs/quotedText"},
+    "posterName": {"$ref": "#/$defs/quotedText"},
+    "posterType": {"$ref": "#/$defs/quotedText"},
+    "district": {"$ref": "#/$defs/quotedText"},
+    "workMode": {"$ref": "#/$defs/quotedText"},
+    "salaryMinHkdMonthly": {"$ref": "#/$defs/quotedInteger"},
+    "salaryMaxHkdMonthly": {"$ref": "#/$defs/quotedInteger"},
+    "deadline": {"$ref": "#/$defs/quotedText"},
+    "employmentType": {"$ref": "#/$defs/quotedText"},
+    "experienceLevel": {"$ref": "#/$defs/quotedText"},
+    "conditions": {"type":"array", "items":{"type":"object", "additionalProperties":false,
+      "required":["kind","text","quote"], "properties":{
+        "kind":{"type":"string", "enum":["language","work_rights","graduation","experience_cap"]},
+        "text":{"type":"string"}, "quote":{"type":"string"}}}},
+    "requirements": {"type":"array", "items":{"type":"object", "additionalProperties":false,
+      "required":["priority","text","quote"], "properties":{
+        "priority":{"type":"string", "enum":["must_have","nice_to_have"]},
+        "text":{"type":"string"}, "quote":{"type":"string"}}}}
+  },
+  "$defs": {
+    "quotedText": {"anyOf":[{"type":"null"}, {"type":"object","additionalProperties":false,
+      "required":["value","quote"],"properties":{"value":{"type":"string"},"quote":{"type":"string"}}}]},
+    "quotedInteger": {"anyOf":[{"type":"null"}, {"type":"object","additionalProperties":false,
+      "required":["value","quote"],"properties":{"value":{"type":"integer"},"quote":{"type":"string"}}}]}
+  }
+}

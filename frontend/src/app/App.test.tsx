@@ -124,24 +124,6 @@ describe('App navigation', () => {
     expect(await screen.findByRole('heading', { level: 1, name: en['cvs.title'] })).toBeInTheDocument()
   })
 
-  it('renders each feature page with its header and an empty mount point', async () => {
-    for (const [path, title, description, mount] of [
-      ['/evidence', 'evidence', 'evidence', 'evidence'],
-      ['/cvs', 'cvs', 'cvs', 'cvs'],
-    ] as const) {
-      const view = renderAt(path)
-      expect(
-        await screen.findByRole('heading', {
-          level: 1,
-          name: en[`${title}.title` as keyof typeof en],
-        }),
-      ).toBeInTheDocument()
-      expect(screen.getByText(en[`${description}.description` as keyof typeof en])).toBeInTheDocument()
-      expect(document.querySelector(`[data-mount="${mount}"]`)).toBeInTheDocument()
-      view.unmount()
-    }
-  })
-
   it('shows a not-found page with a way back for an unknown route', async () => {
     renderAt('/nope')
     expect(

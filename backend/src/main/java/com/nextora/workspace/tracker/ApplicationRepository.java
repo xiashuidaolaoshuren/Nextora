@@ -21,17 +21,19 @@ public class ApplicationRepository {
         this.jdbc = jdbc;
     }
 
-    public void insert(UUID userId, UUID id, UUID jobId, String deadline, String notes) {
+    public void insert(UUID userId, UUID id, UUID jobId, String deadline, String notes, UUID submittedCvVersionId) {
         jdbc.sql(
                         """
-                                INSERT INTO application (user_id, id, job_id, status, status_revision, deadline, notes)
-                                VALUES (:u, :id, :job, 'saved', 0, :deadline, :notes)
+                                INSERT INTO application
+                                    (user_id, id, job_id, status, status_revision, deadline, notes, submitted_cv_version_id)
+                                VALUES (:u, :id, :job, 'saved', 0, :deadline, :notes, :cv)
                                 """)
                 .param("u", userId)
                 .param("id", id)
                 .param("job", jobId)
                 .param("deadline", parseDate(deadline))
                 .param("notes", notes)
+                .param("cv", submittedCvVersionId)
                 .update();
     }
 
@@ -84,16 +86,18 @@ public class ApplicationRepository {
         return stmt.query(UUID.class).list();
     }
 
-    public void updateMetadata(UUID userId, UUID id, String deadline, String notes) {
+    public void updateMetadata(UUID userId, UUID id, String deadline, String notes, UUID submittedCvVersionId) {
         jdbc.sql(
                         """
-                                UPDATE application SET deadline = :deadline, notes = :notes, updated_at = NOW()
+                                UPDATE application SET deadline = :deadline, notes = :notes,
+                                    submitted_cv_version_id = :cv, updated_at = NOW()
                                 WHERE user_id = :u AND id = :id
                                 """)
                 .param("u", userId)
                 .param("id", id)
                 .param("deadline", parseDate(deadline))
                 .param("notes", notes)
+                .param("cv", submittedCvVersionId)
                 .update();
     }
 

@@ -420,7 +420,300 @@ paths:
                 $ref: '#/components/schemas/Profile'
         default:
           $ref: '#/components/responses/Problem'
+  /cv-versions:
+    get:
+      operationId: listCvVersions
+      responses:
+        '200':
+          description: Owned CV versions, newest first, with minimal deletion markers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CvVersion'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: uploadCvVersion
+      description: Store one immutable PDF, DOC or DOCX and extract text locally. No model call.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              additionalProperties: false
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: One nonempty file, at most 10 MiB; the request may not exceed 11 MiB.
+                label:
+                  type: string
+                  maxLength: 160
+                parentVersionId:
+                  type: string
+                  format: uuid
+                  description: Optional available version owned by this Candidate.
+      responses:
+        '201':
+          description: Saved original with local extraction outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailableCvVersion'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '415':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /cv-versions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CvVersionId'
+    get:
+      operationId: getCvVersion
+      responses:
+        '200':
+          description: Owned CV metadata or a deletion marker; never returns extracted text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CvVersion'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchCvVersion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                label:
+                  type: string
+                  maxLength: 160
+                  nullable: true
+                  description: Null clears the label; omission preserves it.
+                archived:
+                  type: boolean
+                  description: Omission preserves the state. Archiving clears the default, if set.
+      responses:
+        '200':
+          description: Updated metadata; the original file is unchanged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailableCvVersion'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteCvVersion
+      description: Accept permanent deletion after browser approval for cv_delete. No request body. Poll the resource for cleanup completion.
+      parameters:
+        - name: X-Action-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Confirmation-Token
+          in: header
+          description: Required to accept deletion; absent or invalid grants yield CONFIRMATION_REQUIRED.
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Deletion committed as pending; no new reads, references or suggestions are admitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingCvVersion'
+        default:
+          $ref: '#/components/responses/Problem'
+  /cv-versions/{id}/content:
+    parameters:
+      - $ref: '#/components/parameters/CvVersionId'
+    get:
+      operationId: downloadCvVersion
+      responses:
+        '200':
+          description: Exact original bytes for an available CV version
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/msword:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Problem'
+  /cv-versions/default:
+    put:
+      operationId: setDefaultCvVersion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cvVersionId]
+              additionalProperties: false
+              properties:
+                cvVersionId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                  description: Owned active CV to suggest, or null to clear the default. No Application pins change.
+      responses:
+        '204':
+          description: Default selection updated
+        default:
+          $ref: '#/components/responses/Problem'
+  /evidence:
+    get:
+      operationId: listEvidence
+      description: Owned Evidence Items, newest first. Unconfirmed Items from a CV whose deletion was accepted are omitted.
+      responses:
+        '200':
+          description: Owned Evidence Items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createEvidence
+      description: Manual entry is an explicit confirmation of the Evidence Item. No model call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEvidenceRequest'
+      responses:
+        '201':
+          description: Confirmed Evidence Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /evidence/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getEvidence
+      responses:
+        '200':
+          description: Owned Evidence Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: patchEvidence
+      description: Edits a confirmed Evidence Item without changing its review status. Omitted fields are preserved; null clears nullable fields only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchEvidenceRequest'
+      responses:
+        '200':
+          description: Updated Evidence Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceItem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /evidence/{id}/review:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: reviewEvidence
+      description: Confirm (optionally editing), reject a suggestion, or withdraw Confirmed Evidence. Each decision is explicit and owner scoped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewEvidenceRequest'
+      responses:
+        '204':
+          description: Review applied
+        default:
+          $ref: '#/components/responses/Problem'
+  /cv-versions/{id}/evidence-suggestions:
+    parameters:
+      - $ref: '#/components/parameters/CvVersionId'
+    post:
+      operationId: suggestEvidenceFromCv
+      description: Explicit provider action. Sends the admitted extracted CV text only, publishes Suggested Evidence only while the CV and owner state remain valid, and replays a terminal action without a second send.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvidenceSuggestionRequest'
+      responses:
+        '200':
+          description: Terminal or replayed action disposition; reload `/evidence` for any new Items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceSuggestionResult'
+        default:
+          $ref: '#/components/responses/Problem'
 components:
+  parameters:
+    CvVersionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   responses:
     Problem:
       description: Problem Details with a machine-readable code
@@ -1077,9 +1370,74 @@ components:
         - offer
         - rejected
         - withdrawn
+    CvVersion:
+      oneOf:
+        - $ref: '#/components/schemas/AvailableCvVersion'
+        - $ref: '#/components/schemas/PendingCvVersion'
+        - $ref: '#/components/schemas/DeletedCvVersion'
+    AvailableCvVersion:
+      type: object
+      additionalProperties: false
+      required: [id, lifecycle, fileName, contentType, label, parentVersionId, extractionState, isDefault, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        lifecycle:
+          type: string
+          enum: [active, archived]
+        fileName:
+          type: string
+        contentType:
+          type: string
+          enum: [application/pdf, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document]
+        label:
+          type: string
+          nullable: true
+        parentVersionId:
+          type: string
+          format: uuid
+          nullable: true
+        extractionState:
+          type: string
+          enum: [ready, low_text, no_text, failed]
+          description: Only ready text can support a future suggestion request. The original is kept in every state.
+        isDefault:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PendingCvVersion:
+      type: object
+      additionalProperties: false
+      required: [id, lifecycle]
+      properties:
+        id:
+          type: string
+          format: uuid
+        lifecycle:
+          type: string
+          enum: [deletion_pending]
+    DeletedCvVersion:
+      type: object
+      additionalProperties: false
+      required: [id, lifecycle, deletedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        lifecycle:
+          type: string
+          enum: [deleted]
+        deletedAt:
+          type: string
+          format: date-time
     PatchApplicationRequest:
       type: object
-      description: Omitted fields are unchanged; null clears deadline or notes. Status and revision are not patchable here. submittedCvVersionId may only be null or omitted until CV pinning lands (T7-B); any other value is rejected with UNSUPPORTED_VALUE.
+      description: Omitted fields are unchanged; explicit null clears deadline, notes or submitted CV. A new pin must reference an active or archived version owned by this Candidate. Status and revision cannot be patched here.
       properties:
         deadline:
           type: string
@@ -1094,6 +1452,7 @@ components:
           nullable: true
     CreateApplicationRequest:
       type: object
+      description: A submitted CV must be an active or archived version owned by this Candidate. Omission or null records the submitted version as unknown, even when a default is selected.
       required:
         - jobId
       properties:
@@ -1213,6 +1572,10 @@ components:
           type: integer
           format: int64
     ConfirmationRequest:
+      oneOf:
+        - $ref: '#/components/schemas/RecordedConfirmationRequest'
+        - $ref: '#/components/schemas/ProviderConfirmationRequest'
+    RecordedConfirmationRequest:
       type: object
       required:
         - purpose
@@ -1225,6 +1588,7 @@ components:
           enum:
             - application_applied
             - job_remove
+            - cv_delete
         resourceId:
           type: string
           format: uuid
@@ -1237,12 +1601,59 @@ components:
           nullable: true
         intent:
           type: object
+          description: Empty object for cv_delete; no expectedRevision is required for that purpose.
           properties:
             toStatus:
               type: string
             note:
               type: string
               nullable: true
+    ProviderConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - purpose
+        - resourceId
+        - actionId
+        - intent
+      properties:
+        purpose:
+          type: string
+          enum:
+            - extract_job
+            - suggest_evidence
+            - map_requirements
+        resourceId:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          format: uuid
+        expectedRevision:
+          type: integer
+          nullable: true
+          enum: [null]
+        intent:
+          type: object
+          additionalProperties: false
+          required:
+            - provider
+            - model
+            - disclosureVersion
+            - categories
+          properties:
+            provider:
+              type: string
+              description: The provider the workspace disclosed; the backend accepts only the value it is configured with.
+            model:
+              type: string
+            disclosureVersion:
+              type: integer
+              description: The disclosure version the workspace disclosed; the backend accepts only the current version.
+            categories:
+              type: array
+              items:
+                type: string
     ApplicationEvent:
       type: object
       required:
@@ -1535,3 +1946,152 @@ components:
             - non_resident_with_work_permission
             - non_resident_needs_sponsorship
             - other_or_not_sure
+    EvidenceItem:
+      type: object
+      required:
+        - id
+        - kind
+        - title
+        - description
+        - source
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - experience
+            - project
+            - education
+            - skill
+            - certification
+        title:
+          type: string
+        description:
+          type: string
+        organization:
+          type: string
+          nullable: true
+        startDate:
+          type: string
+          nullable: true
+          description: ISO year, year-month or date with the precision that was stated.
+        endDate:
+          type: string
+          nullable: true
+          description: ISO year, year-month or date with the precision that was stated.
+        source:
+          type: string
+          enum:
+            - manual
+            - cv_import
+        cvVersionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Provenance only. Confirmed Evidence survives deletion of its source CV.
+        status:
+          type: string
+          enum:
+            - suggested
+            - confirmed
+            - rejected
+    CreateEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - title
+        - description
+      properties:
+        kind:
+          type: string
+          enum:
+            - experience
+            - project
+            - education
+            - skill
+            - certification
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 4000
+        organization:
+          type: string
+          maxLength: 200
+          nullable: true
+        startDate:
+          type: string
+          nullable: true
+        endDate:
+          type: string
+          nullable: true
+    PatchEvidenceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        organization:
+          type: string
+          nullable: true
+        startDate:
+          type: string
+          nullable: true
+        endDate:
+          type: string
+          nullable: true
+    ReviewEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - confirm
+            - reject
+            - withdraw
+        edits:
+          $ref: '#/components/schemas/PatchEvidenceRequest'
+          description: Allowed only with confirm; applied atomically with the confirmation.
+    EvidenceSuggestionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - actionId
+        - confirmationToken
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        confirmationToken:
+          type: string
+    EvidenceSuggestionResult:
+      type: object
+      required:
+        - disposition
+        - replayed
+      properties:
+        callId:
+          type: string
+          format: uuid
+          nullable: true
+        disposition:
+          type: string
+          enum:
+            - completed
+            - discarded
+            - failed
+            - interrupted
+        replayed:
+          type: boolean

@@ -30,9 +30,6 @@ final class PatchApplicationRequestReader {
                         errors.add(new FieldError(name, "READ_ONLY"));
                     }
                 });
-        if (root.hasNonNull("submittedCvVersionId")) {
-            errors.add(new FieldError("submittedCvVersionId", "UNSUPPORTED_VALUE"));
-        }
         if (!errors.isEmpty()) {
             throw new ValidationFailure(errors);
         }
@@ -53,9 +50,16 @@ final class PatchApplicationRequestReader {
 
     private static JsonOptional<UUID> uuid(JsonNode root, String name) {
         JsonNode node = root.get(name);
-        if (node == null || node.isMissingNode() || node.isNull()) {
-            return JsonOptional.ofNull();
+        if (node == null || node.isMissingNode()) return JsonOptional.absent();
+        if (node.isNull()) return JsonOptional.ofNull();
+        try {
+            if (!node.isString()) throw new IllegalArgumentException();
+            String value = node.asString();
+            UUID id = UUID.fromString(value);
+            if (!id.toString().equalsIgnoreCase(value)) throw new IllegalArgumentException();
+            return JsonOptional.of(id);
+        } catch (IllegalArgumentException e) {
+            throw new ValidationFailure(List.of(new FieldError(name, "INVALID_UUID")));
         }
-        return JsonOptional.of(UUID.fromString(node.asString()));
     }
 }

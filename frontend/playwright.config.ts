@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
+  // The fake-provider exit has its own config and server; it is never part of the no-model run.
+  testIgnore: '**/*.fake-provider.spec.ts',
   fullyParallel: false,
   // One worker: specs that change Candidate Profile facts would otherwise race across projects.
   workers: 1,

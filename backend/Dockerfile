@@ -9,7 +9,8 @@ FROM eclipse-temurin:25-jdk AS build
 WORKDIR /build/backend
 COPY backend/mvnw backend/mvnw.cmd backend/pom.xml ./
 COPY backend/.mvn ./.mvn
-RUN chmod +x mvnw
+# The build context can come from a Windows checkout of the shell wrapper.
+RUN sed -i 's/\r$//' mvnw && chmod +x mvnw
 COPY backend/src ./src
 COPY api ../api
 COPY --from=web /build/frontend/dist ./src/main/resources/static
