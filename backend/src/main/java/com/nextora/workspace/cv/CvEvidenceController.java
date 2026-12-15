@@ -2,8 +2,8 @@ package com.nextora.workspace.cv;
 
 import com.nextora.workspace.common.api.FieldError;
 import com.nextora.workspace.common.api.ValidationFailure;
+import com.nextora.workspace.evidence.EvidenceSuggestionResult;
 import com.nextora.workspace.evidence.EvidenceSuggestionService;
-import com.nextora.workspace.llm.TaskResult;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,7 +37,7 @@ class CvEvidenceController {
     }
 
     @PostMapping(value = "/{id}/evidence-suggestions", consumes = MediaType.APPLICATION_JSON_VALUE)
-    TaskResult suggest(@PathVariable UUID id, @RequestBody byte[] body, HttpServletRequest request) {
+    EvidenceSuggestionResult suggest(@PathVariable UUID id, @RequestBody byte[] body, HttpServletRequest request) {
         Request parsed = read(body);
         var session = request.getSession(false);
         Supplier<EvidenceSuggestionService.Source> admit = () -> cvs.withSuggestionAdmission(id, source ->

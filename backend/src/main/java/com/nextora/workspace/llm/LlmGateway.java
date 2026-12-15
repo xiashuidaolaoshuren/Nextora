@@ -8,7 +8,6 @@ import com.nextora.workspace.common.api.ResourceNotFoundException;
 import com.nextora.workspace.common.approval.ConfirmationVerifier;
 import com.nextora.workspace.common.approval.IntentFingerprint;
 import com.nextora.workspace.common.approval.ProviderDisclosure;
-import com.nextora.workspace.workspace.ModelStatus;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;

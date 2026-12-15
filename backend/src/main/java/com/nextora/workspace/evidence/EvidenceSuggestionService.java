@@ -35,10 +35,10 @@ public class EvidenceSuggestionService {
         this.currentUser = currentUser;
     }
 
-    public TaskResult suggest(UUID cvVersionId, UUID actionId, String confirmationToken, String sessionId,
-                              Supplier<Source> admit) {
+    public EvidenceSuggestionResult suggest(UUID cvVersionId, UUID actionId, String confirmationToken, String sessionId,
+                                            Supplier<Source> admit) {
         var current = new AtomicReference<Source>();
-        return gateway.suggestEvidence(
+        TaskResult result = gateway.suggestEvidence(
                 new TaskAction(cvVersionId, actionId, confirmationToken, sessionId),
                 () -> {
                     Source source = admit.get();
@@ -47,6 +47,7 @@ public class EvidenceSuggestionService {
                             source.stillCurrent());
                 },
                 draft -> current.get().publish().apply(() -> saveSuggestions(currentUser.userId(), cvVersionId, draft)));
+        return new EvidenceSuggestionResult(result.callId(), result.disposition(), result.replayed());
     }
 
     /** Validate the whole batch, then insert it. The publisher runs under the owner guard and CV check. */

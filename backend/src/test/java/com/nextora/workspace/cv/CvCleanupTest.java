@@ -2,6 +2,7 @@ package com.nextora.workspace.cv;
 
 import com.nextora.workspace.common.CurrentUser;
 import com.nextora.workspace.common.OwnerWorkGate;
+import com.nextora.workspace.evidence.CvDerivedEvidenceCleanup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;

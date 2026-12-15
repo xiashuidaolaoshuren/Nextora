@@ -1,7 +1,5 @@
 package com.nextora.workspace.evidence;
 
-import com.nextora.workspace.cv.CvDerivedEvidenceCleanup;
-import com.nextora.workspace.cv.CvEvidenceSourceClose;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;

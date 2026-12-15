@@ -1,4 +1,4 @@
-package com.nextora.workspace.workspace;
+package com.nextora.workspace.llm;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 

@@ -6,6 +6,8 @@ import com.nextora.workspace.common.api.ConflictException;
 import com.nextora.workspace.common.api.ResourceNotFoundException;
 import com.nextora.workspace.common.approval.ConfirmationVerifier;
 import com.nextora.workspace.common.approval.IntentFingerprint;
+import com.nextora.workspace.evidence.CvDerivedEvidenceCleanup;
+import com.nextora.workspace.evidence.CvEvidenceSourceClose;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;

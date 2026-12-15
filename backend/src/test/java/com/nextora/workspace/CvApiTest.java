@@ -33,7 +33,7 @@ class CvApiTest {
         // Pending-specific HTTP cases must not race the real worker's finalization.
         @org.springframework.context.annotation.Bean
         @org.springframework.context.annotation.Primary
-        com.nextora.workspace.cv.CvDerivedEvidenceCleanup holdPending() {
+        com.nextora.workspace.evidence.CvDerivedEvidenceCleanup holdPending() {
             return (owner, id) -> { throw new IllegalStateException("fixture holds pending"); };
         }
     }

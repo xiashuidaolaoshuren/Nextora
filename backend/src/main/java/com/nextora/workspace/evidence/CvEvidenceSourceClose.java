@@ -1,4 +1,4 @@
-package com.nextora.workspace.cv;
+package com.nextora.workspace.evidence;
 
 import java.util.UUID;
 
