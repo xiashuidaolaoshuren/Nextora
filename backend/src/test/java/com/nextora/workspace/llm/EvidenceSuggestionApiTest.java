@@ -59,10 +59,12 @@ class EvidenceSuggestionApiTest {
     @Test
     void explicitActionSendsOnlyAdmittedTextAndPublishesSuggestedItems() throws Exception {
         String cookie = interaction();
+        int before = providerCalls.get();
         UUID cv = upload(cookie);
+        assertThat(providerCalls).hasValue(before);
         UUID action = UUID.randomUUID();
         String token = token(cookie, "suggest_evidence", cv, action);
-        int before = providerCalls.get();
+        assertThat(providerCalls).hasValue(before);
         long revisionBefore = revision();
 
         var response = client().post().uri("/api/v1/cv-versions/{id}/evidence-suggestions", cv)

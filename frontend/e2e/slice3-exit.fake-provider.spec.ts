@@ -44,6 +44,12 @@ function syntheticCv(): Buffer {
   return Buffer.from(out, 'latin1')
 }
 
+async function providerCalls(page: Page): Promise<number> {
+  const res = await page.request.get('/test-only/provider-calls')
+  expect(res.ok()).toBeTruthy()
+  return ((await res.json()) as { count: number }).count
+}
+
 async function uploadCv(page: Page, stamp: string): Promise<{ id: string; name: string }> {
   const name = `slice3-${stamp}.pdf`
   const res = await page.request.post('/api/v1/cv-versions', {
@@ -60,7 +66,9 @@ test('a CV becomes confirmed evidence and a pinned submission, and deletion keep
   await skipDisclosure(page)
 
   // 1. Upload makes no provider call: the CV is stored, and no suggestion appears yet.
+  const callsBefore = await providerCalls(page)
   const cv = await uploadCv(page, stamp)
+  expect(await providerCalls(page)).toBe(callsBefore)
   await page.goto('/cvs')
   const row = page.locator('article', { hasText: cv.name })
   await expect(row).toBeVisible()
@@ -69,8 +77,10 @@ test('a CV becomes confirmed evidence and a pinned submission, and deletion keep
   await row.getByRole('button', { name: 'Suggest evidence with Claude' }).click()
   const suggest = page.getByRole('dialog', { name: 'Suggest evidence from this CV' })
   await expect(suggest).toContainText('the extracted text of this CV')
+  expect(await providerCalls(page)).toBe(callsBefore)
   await suggest.getByRole('button', { name: 'Send and suggest' }).click()
   await expect(suggest.getByRole('status')).toHaveText('Suggestions are waiting under To review in Evidence.')
+  expect(await providerCalls(page)).toBe(callsBefore + 1)
   await suggest.getByRole('button', { name: 'Cancel' }).click()
 
   // 3. Review: edit one suggestion from this CV, then confirm the edited version.
