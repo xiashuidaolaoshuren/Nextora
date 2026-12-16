@@ -119,15 +119,8 @@ public class ConfirmationController {
                 throw new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_UNAVAILABLE");
             }
             validateProviderIntent(body, intent, purpose);
-            fingerprint = IntentFingerprint.providerTask(
-                    purpose,
-                    resourceId,
-                    actionId,
-                    ownerWorkGate.currentEpoch(),
-                    ProviderDisclosure.PROVIDER,
-                    disclosure.model(),
-                    ProviderDisclosure.VERSION,
-                    disclosure.categories(purpose));
+            fingerprint = disclosure.providerTaskFingerprint(
+                    purpose, resourceId, actionId, ownerWorkGate.currentEpoch());
         } else if ("application_applied".equals(purpose)) {
             if (!body.has("expectedRevision") || body.get("expectedRevision").isNull()) {
                 throw new ValidationFailure(List.of(new FieldError("expectedRevision", "BLANK")));
@@ -178,7 +171,7 @@ public class ConfirmationController {
             if (!names.equals(Set.of("provider", "model", "disclosureVersion", "categories"))) {
                 errors.add(new FieldError("intent", "UNSUPPORTED_VALUE"));
             }
-            if (!ProviderDisclosure.PROVIDER.equals(text(intent, "provider"))) {
+            if (!disclosure.provider().equals(text(intent, "provider"))) {
                 errors.add(new FieldError("intent.provider", "UNSUPPORTED_VALUE"));
             }
             if (!disclosure.model().equals(text(intent, "model"))) {

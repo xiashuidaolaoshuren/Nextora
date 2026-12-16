@@ -14,11 +14,6 @@ import com.anthropic.models.messages.JsonOutputFormat;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.OutputConfig;
 import com.anthropic.models.messages.StopReason;
-import com.nextora.workspace.common.approval.ProviderDisclosure;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Lazy;
-import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -34,8 +29,6 @@ import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Map;
 
-@Component
-@Lazy
 final class ClaudeTaskProvider implements TaskProvider, AutoCloseable {
     private static final URI ANTHROPIC = URI.create("https://api.anthropic.com");
     private final AnthropicClient client;
@@ -43,9 +36,8 @@ final class ClaudeTaskProvider implements TaskProvider, AutoCloseable {
     private final TaskTemplates templates;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    @Autowired
-    ClaudeTaskProvider(@Value("${ANTHROPIC_API_KEY:}") String key, ProviderDisclosure disclosure, TaskTemplates templates) {
-        this(key, disclosure.model(), templates, ANTHROPIC);
+    ClaudeTaskProvider(String key, String model, TaskTemplates templates) {
+        this(key, model, templates, ANTHROPIC);
     }
 
     static ClaudeTaskProvider forLoopback(String key, String model, TaskTemplates templates, URI base) {

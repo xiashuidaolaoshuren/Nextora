@@ -1,16 +1,12 @@
 package com.nextora.workspace.common.approval;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** Server-owned disclosure for optional provider tasks. Callers cannot widen it. */
-@Component
 public class ProviderDisclosure {
 
-    public static final String PROVIDER = "Anthropic";
     public static final int VERSION = 1;
     public static final String DEFAULT_MODEL = "claude-opus-5-5";
 
@@ -19,18 +15,22 @@ public class ProviderDisclosure {
             "suggest_evidence", List.of("extracted_cv_text"),
             "map_requirements", List.of("job_requirements", "confirmed_evidence"));
 
-    private final String apiKey;
+    private final String provider;
     private final String model;
+    private final boolean available;
 
-    public ProviderDisclosure(
-            @Value("${ANTHROPIC_API_KEY:}") String apiKey,
-            @Value("${ANTHROPIC_MODEL:claude-opus-5-5}") String model) {
-        this.apiKey = apiKey;
-        this.model = model == null || model.isBlank() ? DEFAULT_MODEL : model;
+    public ProviderDisclosure(String provider, String model, boolean available) {
+        this.provider = provider;
+        this.model = model;
+        this.available = available;
     }
 
     public boolean available() {
-        return apiKey != null && !apiKey.isBlank();
+        return available;
+    }
+
+    public String provider() {
+        return provider;
     }
 
     public String model() {
@@ -43,5 +43,10 @@ public class ProviderDisclosure {
 
     public List<String> categories(String purpose) {
         return CATEGORIES.get(purpose);
+    }
+
+    public String providerTaskFingerprint(String purpose, UUID resourceId, UUID actionId, long epoch) {
+        return IntentFingerprint.providerTask(
+                purpose, resourceId, actionId, epoch, provider, model, VERSION, categories(purpose));
     }
 }

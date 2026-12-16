@@ -6,7 +6,6 @@ import com.nextora.workspace.common.api.ConflictException;
 import com.nextora.workspace.common.api.RequestFailure;
 import com.nextora.workspace.common.api.ResourceNotFoundException;
 import com.nextora.workspace.common.approval.ConfirmationVerifier;
-import com.nextora.workspace.common.approval.IntentFingerprint;
 import com.nextora.workspace.common.approval.ProviderDisclosure;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
@@ -52,7 +51,7 @@ public class LlmGateway {
         if (!disclosure.available()) {
             return ModelStatus.unavailable();
         }
-        return new ModelStatus(true, ProviderDisclosure.PROVIDER, disclosure.model());
+        return new ModelStatus(true, disclosure.provider(), disclosure.model());
     }
 
     public List<LlmCallLog> callLog() {
@@ -111,7 +110,7 @@ public class LlmGateway {
             int sequence = ordinal;
             UUID id = ownerWorkGate.inOwnerTransaction(() -> stillReserved(owner, attempt) && admission.stillCurrent().getAsBoolean()
                     ? actions.startAttempt(owner, attempt.actionRowId(), purpose,
-                            ProviderDisclosure.PROVIDER, disclosure.model(), sequence)
+                            disclosure.provider(), disclosure.model(), sequence)
                     : null);
             if (id == null) return end(owner, attempt, callId, "discarded");
             callId = id;
@@ -187,15 +186,8 @@ public class LlmGateway {
     private Attempt reserve(String purpose, TaskAction action) {
         UUID owner = currentUser.userId();
         long epoch = ownerWorkGate.currentEpoch();
-        String fingerprint = IntentFingerprint.providerTask(
-                purpose,
-                action.targetId(),
-                action.actionId(),
-                epoch,
-                ProviderDisclosure.PROVIDER,
-                disclosure.model(),
-                ProviderDisclosure.VERSION,
-                disclosure.categories(purpose));
+        String fingerprint = disclosure.providerTaskFingerprint(
+                purpose, action.targetId(), action.actionId(), epoch);
         var existing = actions.find(owner, purpose, action.actionId());
         if (existing.isPresent()) {
             var reserved = existing.get();
