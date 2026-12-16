@@ -49,14 +49,25 @@ public final class FakeProviderApplication {
         properties.put("server.port", "8090");
         // Command-line arguments outrank inherited environment variables. A non-blank fake key makes the model
         // available in the UI; the fake provider answers every call instead.
+        // NEXTORA_E2E_PROVIDER picks which provider the run selects: anthropic (default) or deepseek.
+        boolean deepSeek = "deepseek".equals(System.getenv("NEXTORA_E2E_PROVIDER"));
         var arguments = new java.util.ArrayList<>(java.util.List.of(args));
-        arguments.add("--ANTHROPIC_API_KEY=fake-provider-only");
-        arguments.add("--ANTHROPIC_MODEL=" + ProviderDisclosure.DEFAULT_MODEL);
+        if (deepSeek) {
+            arguments.add("--NEXTORA_LLM_PROVIDER=deepseek");
+            arguments.add("--DEEPSEEK_API_KEY=fake-provider-only");
+            arguments.add("--DEEPSEEK_MODEL=deepseek-v4-pro");
+        } else {
+            arguments.add("--ANTHROPIC_API_KEY=fake-provider-only");
+            arguments.add("--ANTHROPIC_MODEL=" + ProviderDisclosure.DEFAULT_MODEL);
+        }
 
-        new SpringApplicationBuilder(WorkspaceApplication.class)
+        var application = new SpringApplicationBuilder(WorkspaceApplication.class)
                 .sources(FakeProviderConfig.class)
-                .properties(properties)
-                .run(arguments.toArray(String[]::new));
+                .properties(properties);
+        if (deepSeek) {
+            application.sources(com.nextora.workspace.llm.FakeDeepSeekSelection.class);
+        }
+        application.run(arguments.toArray(String[]::new));
     }
 
     @Configuration(proxyBeanMethods = false)

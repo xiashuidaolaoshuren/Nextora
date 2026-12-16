@@ -37,6 +37,11 @@ if (build.status !== 0) {
 const launcherSource = join(backend, 'target', 'test-classes', 'com', 'nextora', 'e2e')
 const launcherTarget = join(out, 'classes', 'com', 'nextora', 'e2e')
 cpSync(launcherSource, launcherTarget, { recursive: true })
+// The DeepSeek selection support registers a factory in the production package, so only that one class is copied.
+const deepSeekSource = join(backend, 'target', 'test-classes', 'com', 'nextora', 'workspace', 'llm', 'FakeDeepSeekSelection.class')
+const deepSeekTarget = join(out, 'classes', 'com', 'nextora', 'workspace', 'llm')
+mkdirSync(deepSeekTarget, { recursive: true })
+cpSync(deepSeekSource, join(deepSeekTarget, 'FakeDeepSeekSelection.class'))
 
 // Serve the built frontend from the classpath location the application already uses: classpath:/static/.
 const webRoot = join(out, 'web')

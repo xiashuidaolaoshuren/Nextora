@@ -93,15 +93,13 @@ describe('AppShell status', () => {
     expect(await screen.findByText(en['shell.status.localNoModel'])).toBeInTheDocument()
   })
 
-  it('names the provider when the model is ready', async () => {
+  it.each(['Anthropic', 'DeepSeek'])('names %s when the workspace reports it as ready', async (provider) => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(
-        workspaceResponse({ model: { available: true, provider: 'Anthropic' } }),
-      ),
+      vi.fn().mockResolvedValue(workspaceResponse({ model: { available: true, provider } })),
     )
     renderShell()
-    expect(await screen.findByText('Stored on this computer · Anthropic ready')).toBeInTheDocument()
+    expect(await screen.findByText(`Stored on this computer · ${provider} ready`)).toBeInTheDocument()
   })
 
   it('does not invent a provider when the model is ready without one', async () => {

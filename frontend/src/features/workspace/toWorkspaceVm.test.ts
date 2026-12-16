@@ -13,13 +13,17 @@ describe('toWorkspaceVm', () => {
     expect(vm.disclosureVersion).toBe(1)
   })
 
-  it('reports an available model with its provider', () => {
+  it.each([
+    { provider: 'Anthropic', model: 'claude-sonnet-5-5' },
+    { provider: 'DeepSeek', model: 'deepseek-v4-pro' },
+  ])('reports an available model with its provider and model: $provider', ({ provider, model }) => {
     const vm = toWorkspaceVm({
       storage: 'local',
-      model: { available: true, provider: 'anthropic', model: 'claude' },
+      model: { available: true, provider, model },
       disclosureVersion: 1,
     })
-    expect(vm.model).toEqual({ kind: 'ready', provider: 'anthropic' })
+    expect(vm.model).toEqual({ kind: 'ready', provider })
+    expect(vm.modelName).toBe(model)
   })
 
   it('reports an available model without a provider generically', () => {
