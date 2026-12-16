@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import(SelectedProviderUnavailableGatewayTest.Probe.class)
 @TestPropertySource(properties = {
         "NEXTORA_LLM_PROVIDER=deepseek",
-        "DEEPSEEK_API_KEY=deepseek-key",
+        "DEEPSEEK_API_KEY=",
         "DEEPSEEK_MODEL=deepseek-flash",
         "ANTHROPIC_API_KEY=anthropic-key",
         "ANTHROPIC_MODEL=claude-opus-5-5"
@@ -73,7 +73,7 @@ class SelectedProviderUnavailableGatewayTest {
     }
 
     @Test
-    void workspaceReportsNoModelWhenSelectedAdapterIsNotRegistered() {
+    void workspaceReportsNoModelWhenSelectedKeyIsBlankDespiteInactiveProviderKey() {
         assertThat(disclosure.provider()).isEqualTo("DeepSeek");
         assertThat(disclosure.model()).isEqualTo("deepseek-flash");
         assertThat(disclosure.available()).isFalse();

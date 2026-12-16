@@ -128,7 +128,12 @@ class ProviderConfiguration {
         return ClaudeTaskProvider::new;
     }
 
-    @Bean
+    @Bean("deepseek")
+    TaskProviderFactory deepseekTaskProviderFactory() {
+        return DeepSeekTaskProvider::new;
+    }
+
+    @Bean(destroyMethod = "close")
     @Lazy
     TaskProvider taskProvider(ActiveProvider active, TaskTemplates templates) {
         return active.create(templates);

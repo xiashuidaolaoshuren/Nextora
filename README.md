@@ -18,7 +18,7 @@ The provider setting is resolved once at startup. Restart the app to switch prov
 
 Startup fails with a clear message when the selector is set to an unknown or blank value, when the active model setting names another provider's model (for example a `claude*` name under `deepseek`), or when a DeepSeek model is not one of its native identifiers. Inactive provider settings are ignored.
 
-Only the active provider's key enables model actions. A missing or blank active key, or a key for the inactive provider, starts the app in no-model mode: model-dependent actions are unavailable, and other features keep working. Until the DeepSeek adapter is installed, selecting `deepseek` with a key also starts in no-model mode because DeepSeek is not yet registered as an available adapter.
+Only the active provider's key enables model actions. A missing or blank active key, or a key for the inactive provider, starts the app in no-model mode: model-dependent actions are unavailable, and other features keep working.
 
 The active provider and model are the single source for workspace status, action disclosures, confirmation fingerprints and call logs. Provider calls still require an explicit user action. No model call is made at startup, and no key is returned by the API or written to logs.
 

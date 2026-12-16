@@ -19,6 +19,8 @@ class ProviderSelectionTest {
     static class ConstructionProbe {
         static final java.util.concurrent.atomic.AtomicInteger CLAUDE_CONSTRUCTIONS =
                 new java.util.concurrent.atomic.AtomicInteger();
+        static final java.util.concurrent.atomic.AtomicInteger DEEPSEEK_CONSTRUCTIONS =
+                new java.util.concurrent.atomic.AtomicInteger();
 
         @org.springframework.context.annotation.Bean
         static org.springframework.beans.factory.config.BeanPostProcessor constructionProbe() {
@@ -28,12 +30,26 @@ class ProviderSelectionTest {
                     if (bean instanceof ClaudeTaskProvider) {
                         CLAUDE_CONSTRUCTIONS.incrementAndGet();
                     }
+                    if (bean instanceof DeepSeekTaskProvider) {
+                        DEEPSEEK_CONSTRUCTIONS.incrementAndGet();
+                    }
                     return bean;
                 }
             };
         }
     }
 
+    private static ProviderConfiguration.ActiveProvider active(
+            java.util.Map<String, ProviderConfiguration.TaskProviderFactory> factories, String... settings) {
+        var environment = new org.springframework.mock.env.MockEnvironment();
+        for (int i = 0; i < settings.length; i += 2) {
+            environment.setProperty(settings[i], settings[i + 1]);
+        }
+        return new ProviderConfiguration.ActiveProvider(
+                ProviderConfiguration.Provider.from(environment), environment, factories);
+    }
+
+    private final TaskTemplates templates = new TaskTemplates();
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withInitializer(context -> {
                 if (context.getEnvironment() instanceof ConfigurableEnvironment environment) {
@@ -111,10 +127,7 @@ class ProviderSelectionTest {
 
     @Test
     void deepseekSelectionUsesItsOwnKeyAndModel() {
-        runner.withBean("deepseek", ProviderConfiguration.TaskProviderFactory.class,
-                        () -> (key, model, templates) -> {
-                            throw new AssertionError("factory must not be invoked at startup");
-                        })
+        runner
                 .withPropertyValues(
                         "NEXTORA_LLM_PROVIDER=deepseek",
                         "ANTHROPIC_API_KEY=anthropic-key",
@@ -246,31 +259,21 @@ class ProviderSelectionTest {
 
     @Test
     void keyedProviderWithoutRegisteredFactoryIsUnavailable() {
-        runner.withPropertyValues(
-                        "NEXTORA_LLM_PROVIDER=deepseek",
-                        "DEEPSEEK_API_KEY=deepseek-key",
-                        "DEEPSEEK_MODEL=deepseek-flash")
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    ProviderConfiguration.ActiveProvider active =
-                            context.getBean(ProviderConfiguration.ActiveProvider.class);
-                    assertThat(active.available()).isFalse();
-                    ProviderDisclosure disclosure = context.getBean(ProviderDisclosure.class);
-                    assertThat(disclosure.available()).isFalse();
-                    assertThat(disclosure.provider()).isEqualTo("DeepSeek");
-                    assertThat(disclosure.model()).isEqualTo("deepseek-flash");
-                });
+        var active = active(java.util.Map.of(),
+                "NEXTORA_LLM_PROVIDER", "deepseek",
+                "DEEPSEEK_API_KEY", "deepseek-key",
+                "DEEPSEEK_MODEL", "deepseek-flash");
+        assertThat(active.available()).isFalse();
+        ProviderDisclosure disclosure = active.disclosure();
+        assertThat(disclosure.available()).isFalse();
+        assertThat(disclosure.provider()).isEqualTo("DeepSeek");
+        assertThat(disclosure.model()).isEqualTo("deepseek-flash");
     }
 
     @Test
     void registeredFactoryAndKeyMakeProviderAvailableWithoutConstructingIt() {
-        var creations = new java.util.ArrayList<String>();
-        runner.withBean("deepseek", ProviderConfiguration.TaskProviderFactory.class,
-                        () -> (key, model, templates) -> {
-                            creations.add(key + "/" + model);
-                            return (purpose, input, timeout) ->
-                                    new TaskProvider.ProviderReply("{}", 1, 1);
-                        })
+        int deepSeekBefore = ConstructionProbe.DEEPSEEK_CONSTRUCTIONS.get();
+        runner.withUserConfiguration(ConstructionProbe.class)
                 .withPropertyValues(
                         "NEXTORA_LLM_PROVIDER=deepseek",
                         "DEEPSEEK_API_KEY=deepseek-key",
@@ -279,16 +282,13 @@ class ProviderSelectionTest {
                     assertThat(context).hasNotFailed();
                     assertThat(context.getBean(ProviderDisclosure.class).available()).isTrue();
                     assertThat(context.getBean(ProviderConfiguration.ActiveProvider.class).available()).isTrue();
-                    assertThat(creations).isEmpty();
+                    assertThat(ConstructionProbe.DEEPSEEK_CONSTRUCTIONS.get()).isEqualTo(deepSeekBefore);
                 });
     }
 
     @Test
     void blankKeyWithRegisteredFactoryStaysUnavailable() {
-        runner.withBean("deepseek", ProviderConfiguration.TaskProviderFactory.class,
-                        () -> (key, model, templates) -> {
-                            throw new AssertionError("factory must not be invoked");
-                        })
+        runner
                 .withPropertyValues(
                         "NEXTORA_LLM_PROVIDER=deepseek",
                         "DEEPSEEK_API_KEY=   ",
@@ -302,11 +302,7 @@ class ProviderSelectionTest {
 
     @Test
     void inactiveRegisteredFactoryDoesNotEnableActiveProvider() {
-        runner.withBean("deepseek", ProviderConfiguration.TaskProviderFactory.class,
-                        () -> (key, model, templates) -> {
-                            throw new AssertionError("factory must not be invoked");
-                        })
-                .withPropertyValues("ANTHROPIC_API_KEY=")
+        runner.withPropertyValues("ANTHROPIC_API_KEY=")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     ProviderDisclosure disclosure = context.getBean(ProviderDisclosure.class);
@@ -316,31 +312,22 @@ class ProviderSelectionTest {
     }
 
     @Test
-    void selectedFactoryCreatesProviderLazilyOnce() {
+    void selectedFactoryReceivesTheActiveKeyAndModelFromAFactoryMap() {
         var creations = new java.util.ArrayList<String>();
         TaskProvider[] created = new TaskProvider[1];
-        int claudeBefore = ConstructionProbe.CLAUDE_CONSTRUCTIONS.get();
-        runner.withUserConfiguration(ConstructionProbe.class)
-                .withBean("deepseek", ProviderConfiguration.TaskProviderFactory.class,
-                        () -> (key, model, templates) -> {
-                            creations.add(key + "/" + model);
-                            created[0] = (purpose, input, timeout) -> new TaskProvider.ProviderReply("{}", 1, 1);
-                            return created[0];
-                        })
-                .withPropertyValues(
-                        "NEXTORA_LLM_PROVIDER=deepseek",
-                        "ANTHROPIC_API_KEY=anthropic-key",
-                        "DEEPSEEK_API_KEY=deepseek-key",
-                        "DEEPSEEK_MODEL=deepseek-v4-pro")
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(creations).isEmpty();
-                    TaskProvider first = context.getBean(TaskProvider.class);
-                    assertThat(first).isSameAs(created[0]);
-                    assertThat(context.getBean(TaskProvider.class)).isSameAs(first);
-                    assertThat(creations).containsExactly("deepseek-key/deepseek-v4-pro");
-                    assertThat(ConstructionProbe.CLAUDE_CONSTRUCTIONS.get()).isEqualTo(claudeBefore);
-                });
+        var active = active(java.util.Map.of("deepseek", (key, model, templates) -> {
+            creations.add(key + "/" + model);
+            created[0] = (purpose, input, timeout) -> new TaskProvider.ProviderReply("{}", 1, 1);
+            return created[0];
+        }),
+                "NEXTORA_LLM_PROVIDER", "deepseek",
+                "ANTHROPIC_API_KEY", "anthropic-key",
+                "DEEPSEEK_API_KEY", "deepseek-key",
+                "DEEPSEEK_MODEL", "deepseek-v4-pro");
+        assertThat(creations).isEmpty();
+        TaskProvider first = active.create(templates);
+        assertThat(first).isSameAs(created[0]);
+        assertThat(creations).containsExactly("deepseek-key/deepseek-v4-pro");
     }
 
     @Test
@@ -363,17 +350,40 @@ class ProviderSelectionTest {
     }
 
     @Test
-    void requestingProviderWithoutRegisteredFactoryFailsUnavailable() {
-        runner.withPropertyValues(
+    void deepseekDefaultResolvesProductionAdapterOnceThroughActiveSettings() {
+        int deepSeekBefore = ConstructionProbe.DEEPSEEK_CONSTRUCTIONS.get();
+        int claudeBefore = ConstructionProbe.CLAUDE_CONSTRUCTIONS.get();
+        runner.withUserConfiguration(ConstructionProbe.class)
+                .withPropertyValues(
                         "NEXTORA_LLM_PROVIDER=deepseek",
+                        "ANTHROPIC_API_KEY=anthropic-key",
                         "DEEPSEEK_API_KEY=deepseek-key",
-                        "DEEPSEEK_MODEL=deepseek-flash")
+                        "DEEPSEEK_MODEL=deepseek-v4-pro")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
-                    assertThatThrownBy(() -> context.getBean(TaskProvider.class))
-                            .satisfies(error -> assertThat(rootCause(error).getMessage())
-                                    .contains("MODEL_UNAVAILABLE"));
+                    ProviderDisclosure disclosure = context.getBean(ProviderDisclosure.class);
+                    assertThat(disclosure.provider()).isEqualTo("DeepSeek");
+                    assertThat(disclosure.model()).isEqualTo("deepseek-v4-pro");
+                    assertThat(disclosure.available()).isTrue();
+                    assertThat(ConstructionProbe.DEEPSEEK_CONSTRUCTIONS.get()).isEqualTo(deepSeekBefore);
+                    TaskProvider first = context.getBean(TaskProvider.class);
+                    assertThat(first).isInstanceOf(DeepSeekTaskProvider.class);
+                    assertThat(context.getBean(TaskProvider.class)).isSameAs(first);
+                    assertThat(ConstructionProbe.DEEPSEEK_CONSTRUCTIONS.get()).isEqualTo(deepSeekBefore + 1);
+                    assertThat(ConstructionProbe.CLAUDE_CONSTRUCTIONS.get()).isEqualTo(claudeBefore);
                 });
+    }
+
+    @Test
+    void requestingProviderWithoutRegisteredFactoryFailsUnavailable() {
+        var active = active(java.util.Map.of(),
+                "NEXTORA_LLM_PROVIDER", "deepseek",
+                "DEEPSEEK_API_KEY", "deepseek-key",
+                "DEEPSEEK_MODEL", "deepseek-flash");
+        assertThat(active.available()).isFalse();
+        assertThatThrownBy(() -> active.create(templates))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("MODEL_UNAVAILABLE");
     }
 
     @Test

@@ -6,6 +6,9 @@ import com.nextora.workspace.common.api.ConflictException;
 import com.nextora.workspace.common.approval.ConfirmationStore;
 import com.nextora.workspace.common.approval.ConfirmationVerifier;
 import com.nextora.workspace.common.approval.IntentFingerprint;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -20,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -28,6 +32,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -81,6 +89,24 @@ class SelectedProviderGatewayTest {
 
     @Autowired
     DeepSeekFixture.Recorder recorder;
+
+    @TestBean(name = "deepseek", methodName = "deepSeekLoopbackFactory", enforceOverride = true)
+    ProviderConfiguration.TaskProviderFactory deepSeekFactory;
+
+    static ProviderConfiguration.TaskProviderFactory deepSeekLoopbackFactory() {
+        return (key, model, templates) -> {
+            var recorder = DeepSeekFixture.RECORDER;
+            recorder.constructions.incrementAndGet();
+            recorder.createdWithKey = key;
+            recorder.createdWithModel = model;
+            return DeepSeekTaskProvider.forLoopback(key, model, templates, DeepSeekFixture.ORIGIN);
+        };
+    }
+
+    @AfterAll
+    static void stopLoopbackProviderFixture() {
+        DeepSeekFixture.stop();
+    }
 
     @Autowired
     ConfirmationStore store;
@@ -168,8 +194,13 @@ class SelectedProviderGatewayTest {
     }
 
     private String issueValidExtractGrant(BrowserSession session, UUID resourceId, UUID actionId) {
-        String issued = issue(session, providerIntent("extract_job", resourceId, actionId,
-                "DeepSeek", "deepseek-v4-pro", "[\"sanitized_job_text\"]"));
+        return issueValidGrant(session, "extract_job", resourceId, actionId, "[\"sanitized_job_text\"]");
+    }
+
+    private String issueValidGrant(BrowserSession session, String purpose, UUID resourceId, UUID actionId,
+                                   String categories) {
+        String issued = issue(session, providerIntent(purpose, resourceId, actionId,
+                "DeepSeek", "deepseek-v4-pro", categories));
         return objectMapper.readTree(issued).get("confirmationToken").asString();
     }
 
@@ -359,41 +390,248 @@ class SelectedProviderGatewayTest {
                 .doesNotContain("Anthropic");
     }
 
+    @Test
+    void suggestEvidenceCompletesThroughDeepSeekAdapterWithOnlyExtractedCvText() throws Exception {
+        BrowserSession session = newSession();
+        UUID resourceId = UUID.randomUUID();
+        UUID actionId = UUID.randomUUID();
+        String token = issueValidGrant(session, "suggest_evidence", resourceId, actionId,
+                "[\"extracted_cv_text\"]");
+        int sendsBefore = recorder.sends.get();
+        int requestsBefore = recorder.requests.size();
+        var published = new AtomicInteger();
+        TaskResult result = gateway.suggestEvidence(
+                new TaskAction(resourceId, actionId, token, session.sessionId()),
+                () -> admitted(new SuggestionSource("extracted text only")),
+                draft -> {
+                    assertThat(draft.items()).singleElement().satisfies(item -> {
+                        assertThat(item.kind()).isEqualTo("project");
+                        assertThat(item.title()).isEqualTo("Synthetic project");
+                    });
+                    published.incrementAndGet();
+                    return true;
+                });
+        assertThat(result.disposition()).isEqualTo("completed");
+        assertThat(result.replayed()).isFalse();
+        assertThat(published).hasValue(1);
+        assertThat(recorder.sends).hasValue(sendsBefore + 1);
+        assertThat(recorder.requests).hasSize(requestsBefore + 1);
+        var wire = recorder.requests.getLast();
+        assertThat(wire.method()).isEqualTo("POST");
+        assertThat(wire.path()).isEqualTo("/anthropic/v1/messages");
+        assertThat(wire.authorization()).isEqualTo("Bearer deepseek-key");
+        assertThat(wire.apiKeyHeader()).isNull();
+        assertThat(wire.model()).isEqualTo("deepseek-v4-pro");
+        assertThat(wire.thinking()).isEqualTo("disabled");
+        assertThat(wire.system()).startsWith(DeepSeekFixture.TEMPLATES.forPurpose("suggest_evidence").system())
+                .contains("JSON only")
+                .doesNotContain("extracted text only");
+        assertThat(wire.input()).isEqualTo("extracted text only");
+        assertThat(callSummary(actionId)).isEqualTo("DeepSeek|deepseek-v4-pro|14|7");
+    }
+
+    @Test
+    void mapRequirementsCompletesThroughDeepSeekAdapterWithOnlyRequirementsAndEvidence() throws Exception {
+        BrowserSession session = newSession();
+        UUID resourceId = UUID.randomUUID();
+        UUID actionId = UUID.randomUUID();
+        String token = issueValidGrant(session, "map_requirements", resourceId, actionId,
+                "[\"job_requirements\",\"confirmed_evidence\"]");
+        var requirement = UUID.fromString("b901de4e-78c7-4d40-8a0e-fc0f75f7b73a");
+        var evidence = UUID.fromString("c901de4e-78c7-4d40-8a0e-fc0f75f7b73a");
+        int sendsBefore = recorder.sends.get();
+        int requestsBefore = recorder.requests.size();
+        var published = new AtomicInteger();
+        TaskResult result = gateway.mapRequirements(
+                new TaskAction(resourceId, actionId, token, session.sessionId()),
+                () -> admitted(new FitSource(
+                        List.of(new FitSource.Requirement(requirement, "Write reports")),
+                        List.of(new FitSource.Claim(evidence, "project", "Report", "Wrote a report")))),
+                draft -> {
+                    assertThat(draft.mappings()).singleElement().satisfies(row -> {
+                        assertThat(row.requirementId()).isEqualTo(requirement);
+                        assertThat(row.evidenceIds()).containsExactly(evidence);
+                    });
+                    published.incrementAndGet();
+                    return true;
+                });
+        assertThat(result.disposition()).isEqualTo("completed");
+        assertThat(published).hasValue(1);
+        assertThat(recorder.sends).hasValue(sendsBefore + 1);
+        assertThat(recorder.requests).hasSize(requestsBefore + 1);
+        var wire = recorder.requests.getLast();
+        assertThat(wire.model()).isEqualTo("deepseek-v4-pro");
+        assertThat(wire.thinking()).isEqualTo("disabled");
+        assertThat(wire.system()).startsWith(DeepSeekFixture.TEMPLATES.forPurpose("map_requirements").system())
+                .contains("JSON only")
+                .doesNotContain("Write reports");
+        assertThat(objectMapper.readTree(wire.input())).isEqualTo(objectMapper.readTree("""
+                {"requirements":[{"id":"b901de4e-78c7-4d40-8a0e-fc0f75f7b73a","text":"Write reports"}],
+                 "evidence":[{"id":"c901de4e-78c7-4d40-8a0e-fc0f75f7b73a","kind":"project",
+                              "title":"Report","description":"Wrote a report"}]}
+                """));
+        assertThat(callSummary(actionId)).isEqualTo("DeepSeek|deepseek-v4-pro|14|7");
+    }
+
+    @Test
+    void schemaViolatingRepliesAreRetriedAtMostTwiceThenFail() throws Exception {
+        BrowserSession session = newSession();
+        UUID resourceId = UUID.randomUUID();
+        UUID actionId = UUID.randomUUID();
+        String token = issueValidExtractGrant(session, resourceId, actionId);
+        int sendsBefore = recorder.sends.get();
+        recorder.alwaysInvalid.set(true);
+        try {
+            var admissions = new AtomicInteger();
+            var published = new AtomicInteger();
+            TaskResult result = gateway.extractJob(
+                    new TaskAction(resourceId, actionId, token, session.sessionId()),
+                    () -> {
+                        admissions.incrementAndGet();
+                        return admitted(new ExtractionSource("sanitized posting"));
+                    },
+                    draft -> {
+                        published.incrementAndGet();
+                        return true;
+                    });
+
+            assertThat(result.disposition()).isEqualTo("failed");
+            assertThat(result.replayed()).isFalse();
+            assertThat(recorder.sends).hasValue(sendsBefore + 3);
+            assertThat(admissions).hasValue(3);
+            assertThat(published).hasValue(0);
+
+            List<String> rows = jdbc.sql("""
+                            SELECT log.attempt_ordinal || '|' || log.provider || '|' || log.model || '|' || log.outcome
+                                || '|' || COALESCE(log.error_kind, '') || '|' || log.prompt_template_version
+                                || '|' || log.input_tokens || '|' || log.output_tokens
+                            FROM llm_call_log log
+                            JOIN llm_action act ON act.id = log.llm_action_id AND act.user_id = log.user_id
+                            WHERE log.user_id = :owner AND act.action_id = :action
+                            ORDER BY log.attempt_ordinal
+                            """)
+                    .param("owner", currentUser.userId()).param("action", actionId)
+                    .query(String.class).list();
+            assertThat(rows).containsExactly(
+                    "1|DeepSeek|deepseek-v4-pro|failed|INVALID_OUTPUT|v1|14|7",
+                    "2|DeepSeek|deepseek-v4-pro|failed|INVALID_OUTPUT|v1|14|7",
+                    "3|DeepSeek|deepseek-v4-pro|failed|INVALID_OUTPUT|v1|14|7");
+            assertThat(String.join("\n", rows))
+                    .doesNotContain("deepseek-key")
+                    .doesNotContain("sanitized posting");
+        } finally {
+            recorder.alwaysInvalid.set(false);
+        }
+    }
+
+    private String callSummary(UUID actionId) {
+        return jdbc.sql("""
+                        SELECT log.provider || '|' || log.model || '|' || log.input_tokens || '|' || log.output_tokens
+                        FROM llm_call_log log
+                        JOIN llm_action act ON act.id = log.llm_action_id AND act.user_id = log.user_id
+                        WHERE log.user_id = :owner AND act.action_id = :action
+                        """)
+                .param("owner", currentUser.userId()).param("action", actionId)
+                .query(String.class).single();
+    }
+
     @TestConfiguration
     static class DeepSeekFixture {
+        static final ObjectMapper JSON = new ObjectMapper();
+        static final TaskTemplates TEMPLATES = new TaskTemplates();
+        static final Recorder RECORDER = new Recorder();
+        static final HttpServer SERVER = startServer();
+        static final URI ORIGIN = URI.create("http://127.0.0.1:" + SERVER.getAddress().getPort());
+        static final String VALID_SUGGEST_EVIDENCE = """
+                {"items":[{"kind":"project","title":"Synthetic project","description":"A test project",
+                  "organization":null,"startDate":null,"endDate":null}]}
+                """;
+        static final String VALID_MAP_REQUIREMENTS = """
+                {"mappings":[{"requirementId":"b901de4e-78c7-4d40-8a0e-fc0f75f7b73a","support":"direct",
+                  "evidenceIds":["c901de4e-78c7-4d40-8a0e-fc0f75f7b73a"],"note":"Wrote a report."}]}
+                """;
+
         static final class Recorder {
             final AtomicInteger constructions = new AtomicInteger();
             final AtomicInteger sends = new AtomicInteger();
             final AtomicInteger claudeConstructions = new AtomicInteger();
             final AtomicBoolean invalidOnce = new AtomicBoolean(false);
-            final List<String> calls = new CopyOnWriteArrayList<>();
+            final AtomicBoolean alwaysInvalid = new AtomicBoolean(false);
+            final List<CapturedRequest> requests = new CopyOnWriteArrayList<>();
             volatile String createdWithKey;
             volatile String createdWithModel;
         }
 
-        @Bean
-        Recorder deepSeekRecorder() {
-            return new Recorder();
+        record CapturedRequest(String method, String path, String authorization, String apiKeyHeader,
+                               String model, String thinking, String system, String input) {}
+
+        static HttpServer startServer() {
+            try {
+                var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+                server.createContext("/anthropic/v1/messages", DeepSeekFixture::handle);
+                server.start();
+                return server;
+            } catch (IOException e) {
+                throw new ExceptionInInitializerError(e);
+            }
         }
 
-        @Bean("deepseek")
-        ProviderConfiguration.TaskProviderFactory deepSeekTaskProviderFactory(Recorder recorder) {
-            return (key, model, templates) -> {
-                recorder.constructions.incrementAndGet();
-                recorder.createdWithKey = key;
-                recorder.createdWithModel = model;
-                return (purpose, input, timeout) -> {
-                    recorder.sends.incrementAndGet();
-                    recorder.calls.add(purpose + "|" + input);
-                    if (recorder.invalidOnce.compareAndSet(true, false)) {
-                        return new TaskProvider.ProviderReply("{}", 3, 2);
-                    }
-                    if (!"extract_job".equals(purpose)) {
-                        throw new IllegalArgumentException("unexpected provider task");
-                    }
-                    return new TaskProvider.ProviderReply(VALID_EXTRACT_JOB, 11, 7);
+        static void stop() {
+            SERVER.stop(0);
+        }
+
+        private static void handle(HttpExchange exchange) throws IOException {
+            var recorder = RECORDER;
+            recorder.sends.incrementAndGet();
+            String bodyText;
+            try (var body = exchange.getRequestBody()) {
+                bodyText = new String(body.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            var body = JSON.readTree(bodyText);
+            String system = body.path("system").asString();
+            String input = body.path("messages").get(0).path("content").asString();
+            recorder.requests.add(new CapturedRequest(
+                    exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
+                    exchange.getRequestHeaders().getFirst("authorization"),
+                    exchange.getRequestHeaders().getFirst("x-api-key"),
+                    body.path("model").asString(), body.path("thinking").path("type").asString(),
+                    system, input));
+            String text;
+            if (recorder.alwaysInvalid.get() || recorder.invalidOnce.compareAndSet(true, false)) {
+                text = "{}";
+            } else {
+                String purpose = purposeOf(system);
+                text = switch (purpose) {
+                    case "extract_job" -> VALID_EXTRACT_JOB;
+                    case "suggest_evidence" -> VALID_SUGGEST_EVIDENCE;
+                    case "map_requirements" -> VALID_MAP_REQUIREMENTS;
+                    default -> throw new IOException("unexpected task prompt");
                 };
-            };
+            }
+            // The echoed model deliberately differs from the configured one: identity must come from settings.
+            String response = """
+                    {"id":"msg_fixture","type":"message","model":"provider-echo-model","role":"assistant",
+                     "content":[{"type":"text","text":%s}],"stop_reason":"end_turn","stop_sequence":null,
+                     "usage":{"input_tokens":11,"cache_read_input_tokens":3,"output_tokens":7}}
+                    """.formatted(JSON.writeValueAsString(text));
+            byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (exchange; var output = exchange.getResponseBody()) {
+                output.write(bytes);
+            }
+        }
+
+        private static String purposeOf(String system) {
+            for (String purpose : List.of("extract_job", "suggest_evidence", "map_requirements")) {
+                if (system.startsWith(TEMPLATES.forPurpose(purpose).system())) return purpose;
+            }
+            return "unknown";
+        }
+
+        @Bean
+        Recorder deepSeekRecorder() {
+            return RECORDER;
         }
 
         @Bean

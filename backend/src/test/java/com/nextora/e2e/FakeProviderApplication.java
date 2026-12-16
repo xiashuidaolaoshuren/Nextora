@@ -2,15 +2,23 @@ package com.nextora.e2e;
 
 import com.nextora.workspace.WorkspaceApplication;
 import com.nextora.workspace.common.approval.ProviderDisclosure;
+import com.nextora.workspace.llm.DeepSeekLoopbackBridge;
 import com.nextora.workspace.llm.TaskProvider;
+import com.sun.net.httpserver.HttpServer;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Primary;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.testcontainers.containers.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -33,6 +41,9 @@ public final class FakeProviderApplication {
             ]}
             """;
 
+    private static final AtomicInteger PROVIDER_CALLS = new AtomicInteger();
+    private static volatile URI deepSeekLoopbackOrigin;
+
     private FakeProviderApplication() {}
 
     public static void main(String[] args) throws Exception {
@@ -47,39 +58,72 @@ public final class FakeProviderApplication {
         properties.put("nextora.cv.root", storage.resolve("files").toString());
         properties.put("nextora.cv.scratch", storage.resolve("scratch").toString());
         properties.put("server.port", "8090");
-        // Command-line arguments outrank inherited environment variables. A non-blank fake key makes the model
-        // available in the UI; the fake provider answers every call instead.
+        // Command-line arguments outrank inherited environment variables. Synthetic keys make the selected model
+        // available in the UI; the fixture or in-memory fake answers every call instead.
         // NEXTORA_E2E_PROVIDER picks which provider the run selects: anthropic (default) or deepseek.
         boolean deepSeek = "deepseek".equals(System.getenv("NEXTORA_E2E_PROVIDER"));
         var arguments = new java.util.ArrayList<>(java.util.List.of(args));
         if (deepSeek) {
+            HttpServer fixture = startDeepSeekLoopback();
+            deepSeekLoopbackOrigin = URI.create("http://127.0.0.1:" + fixture.getAddress().getPort());
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> fixture.stop(0)));
             arguments.add("--NEXTORA_LLM_PROVIDER=deepseek");
             arguments.add("--DEEPSEEK_API_KEY=fake-provider-only");
             arguments.add("--DEEPSEEK_MODEL=deepseek-v4-pro");
         } else {
+            arguments.add("--NEXTORA_LLM_PROVIDER=anthropic");
             arguments.add("--ANTHROPIC_API_KEY=fake-provider-only");
             arguments.add("--ANTHROPIC_MODEL=" + ProviderDisclosure.DEFAULT_MODEL);
         }
 
-        var application = new SpringApplicationBuilder(WorkspaceApplication.class)
+        new SpringApplicationBuilder(WorkspaceApplication.class)
                 .sources(FakeProviderConfig.class)
-                .properties(properties);
-        if (deepSeek) {
-            application.sources(com.nextora.workspace.llm.FakeDeepSeekSelection.class);
-        }
-        application.run(arguments.toArray(String[]::new));
+                .properties(properties)
+                .run(arguments.toArray(String[]::new));
+    }
+
+    private static HttpServer startDeepSeekLoopback() throws IOException {
+        var json = new ObjectMapper();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/anthropic/v1/messages", exchange -> {
+            PROVIDER_CALLS.incrementAndGet();
+            String requestBody;
+            try (var body = exchange.getRequestBody()) {
+                requestBody = new String(body.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            var request = json.readTree(requestBody);
+            String text = request.path("system").asString().contains("Propose discrete evidence claims")
+                    ? SUGGESTIONS : "{}";
+            String response = """
+                    {"id":"msg_fixture","type":"message","model":"fake-provider-model","role":"assistant",
+                     "content":[{"type":"text","text":%s}],"stop_reason":"end_turn","stop_sequence":null,
+                     "usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":0}}
+                    """.formatted(json.writeValueAsString(text));
+            byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (exchange; var output = exchange.getResponseBody()) {
+                output.write(bytes);
+            }
+        });
+        server.start();
+        return server;
     }
 
     @Configuration(proxyBeanMethods = false)
     static class FakeProviderConfig {
         @Bean
         AtomicInteger fakeProviderCalls() {
-            return new AtomicInteger();
+            return PROVIDER_CALLS;
         }
 
         @Bean
+        @Lazy
         @Primary
         TaskProvider fakeTaskProvider(AtomicInteger calls) {
+            if (deepSeekLoopbackOrigin != null) {
+                return DeepSeekLoopbackBridge.forLoopback("fake-provider-only", "deepseek-v4-pro", deepSeekLoopbackOrigin);
+            }
             return (purpose, input, timeout) -> {
                 calls.incrementAndGet();
                 return new TaskProvider.ProviderReply(
