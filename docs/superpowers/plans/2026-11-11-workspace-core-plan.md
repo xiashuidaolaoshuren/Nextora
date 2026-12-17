@@ -337,7 +337,7 @@ Approval of this plan comes first. For `Plan mode: high`, use **planning-subtask
 
 ##### T14-F — Active provider shown in status and disclosures
 
-- [ ] **Do:** Confirm the status line, per-action disclosures and confirmation intent show the provider and model reported by `/workspace`, and make the tests provider-neutral.
+- [x] **Do:** Confirm the status line, per-action disclosures and confirmation intent show the provider and model reported by `/workspace`, and make the tests provider-neutral.
 - **Consumes:** T14-B workspace status and intent contract; T2 catalog; T9-F disclosure.
 - **Produces:** Tests and, only if needed, small fixes. No new screen.
 - **Acceptance:** With the status reporting DeepSeek, the status line, the suggestion disclosure and the intent sent with the grant all say DeepSeek and its model. No catalog message or component hard-codes a provider name. Existing Anthropic expectations are parameterized, not deleted.
