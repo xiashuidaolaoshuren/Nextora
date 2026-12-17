@@ -57,12 +57,19 @@ async function uploadCv(page: Page): Promise<string> {
 
 type Disposition = 'completed' | 'discarded' | 'failed' | 'interrupted'
 
+// The workspace reports the active provider and model, so the page must work for whichever one it is.
+const PROVIDERS = [
+  { provider: 'Anthropic', model: 'test-model' },
+  { provider: 'DeepSeek', model: 'deepseek-v4-pro' },
+]
+const suggestLabel = (provider: string) => `Suggest evidence with ${provider}`
+
 // Answers only the three model-dependent calls and records what the browser sent.
-async function fakeModel(page: Page, disposition: Disposition) {
+async function fakeModel(page: Page, disposition: Disposition, active = PROVIDERS[0]) {
   const sent: { grants: unknown[]; suggestions: unknown[] } = { grants: [], suggestions: [] }
   await page.route('**/api/v1/workspace', (route) =>
     route.fulfill({
-      json: { storage: 'local', model: { available: true, provider: 'Anthropic', model: 'test-model' }, disclosureVersion: 1 },
+      json: { storage: 'local', model: { available: true, ...active }, disclosureVersion: 1 },
     }),
   )
   await page.route('**/api/v1/confirmations', (route, request: Request) => {
@@ -122,36 +129,43 @@ test('without a model the suggestion action is off and says why', async ({ page 
   await skipDisclosure(page)
   await page.goto('/cvs')
   const row = page.locator('article', { hasText: name })
-  await expect(row.getByRole('button', { name: 'Suggest evidence with Claude' })).toBeDisabled()
+  // No provider is configured, so the disabled action names none.
+  await expect(row.getByRole('button', { name: 'Suggest evidence', exact: true })).toBeDisabled()
   await expect(row).toContainText('Suggesting evidence needs a model, which is not available right now.')
 })
 
-test('suggesting from a CV discloses what is sent and sends it only on Send', async ({ page }) => {
-  const name = await uploadCv(page)
-  const sent = await fakeModel(page, 'completed')
-  await skipDisclosure(page)
-  await page.goto('/cvs')
-  const row = page.locator('article', { hasText: name })
+for (const active of PROVIDERS) {
+  test(`suggesting from a CV discloses what is sent to ${active.provider} and sends it only on Send`, async ({
+    page,
+  }) => {
+    const name = await uploadCv(page)
+    const sent = await fakeModel(page, 'completed', active)
+    await skipDisclosure(page)
+    await page.goto('/cvs')
+    const row = page.locator('article', { hasText: name })
 
-  await row.getByRole('button', { name: 'Suggest evidence with Claude' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Suggest evidence from this CV' })
-  await expect(dialog).toContainText('the extracted text of this CV to Anthropic, model test-model')
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await expect(dialog).toBeHidden()
-  expect(sent).toEqual({ grants: [], suggestions: [] })
+    await row.getByRole('button', { name: suggestLabel(active.provider) }).click()
+    const dialog = page.getByRole('dialog', { name: 'Suggest evidence from this CV' })
+    await expect(dialog).toContainText(
+      `the extracted text of this CV to ${active.provider}, model ${active.model}`,
+    )
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    expect(sent).toEqual({ grants: [], suggestions: [] })
 
-  await row.getByRole('button', { name: 'Suggest evidence with Claude' }).click()
-  await dialog.getByRole('button', { name: 'Send and suggest' }).click()
-  await expect(dialog.getByRole('status')).toHaveText('Suggestions are waiting under To review in Evidence.')
+    await row.getByRole('button', { name: suggestLabel(active.provider) }).click()
+    await dialog.getByRole('button', { name: 'Send and suggest' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('Suggestions are waiting under To review in Evidence.')
 
-  expect(sent.grants).toHaveLength(1)
-  expect(sent.grants[0]).toMatchObject({
-    purpose: 'suggest_evidence',
-    intent: { provider: 'Anthropic', model: 'test-model', disclosureVersion: 1, categories: ['extracted_cv_text'] },
+    expect(sent.grants).toHaveLength(1)
+    expect(sent.grants[0]).toMatchObject({
+      purpose: 'suggest_evidence',
+      intent: { ...active, disclosureVersion: 1, categories: ['extracted_cv_text'] },
+    })
+    const actionId = (sent.grants[0] as { actionId: string }).actionId
+    expect(sent.suggestions).toEqual([{ actionId, confirmationToken: 'e2e-token' }])
   })
-  const actionId = (sent.grants[0] as { actionId: string }).actionId
-  expect(sent.suggestions).toEqual([{ actionId, confirmationToken: 'e2e-token' }])
-})
+}
 
 test('a suggestion discarded by CV deletion says nothing was added', async ({ page }) => {
   const name = await uploadCv(page)
@@ -160,7 +174,7 @@ test('a suggestion discarded by CV deletion says nothing was added', async ({ pa
   await page.goto('/cvs')
   const row = page.locator('article', { hasText: name })
 
-  await row.getByRole('button', { name: 'Suggest evidence with Claude' }).click()
+  await row.getByRole('button', { name: suggestLabel(PROVIDERS[0].provider) }).click()
   const dialog = page.getByRole('dialog', { name: 'Suggest evidence from this CV' })
   await dialog.getByRole('button', { name: 'Send and suggest' }).click()
   await expect(dialog.getByRole('status')).toHaveText(

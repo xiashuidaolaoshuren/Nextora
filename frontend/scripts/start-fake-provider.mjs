@@ -37,6 +37,12 @@ if (build.status !== 0) {
 const launcherSource = join(backend, 'target', 'test-classes', 'com', 'nextora', 'e2e')
 const launcherTarget = join(out, 'classes', 'com', 'nextora', 'e2e')
 cpSync(launcherSource, launcherTarget, { recursive: true })
+// The DeepSeek loopback bridge lives in the production package so it can create the real adapter for the browser exit.
+// Only that test-support class is copied; the rest of the test classes stay out.
+const bridgeSource = join(backend, 'target', 'test-classes', 'com', 'nextora', 'workspace', 'llm', 'DeepSeekLoopbackBridge.class')
+const bridgeTarget = join(out, 'classes', 'com', 'nextora', 'workspace', 'llm')
+mkdirSync(bridgeTarget, { recursive: true })
+cpSync(bridgeSource, join(bridgeTarget, 'DeepSeekLoopbackBridge.class'))
 
 // Serve the built frontend from the classpath location the application already uses: classpath:/static/.
 const webRoot = join(out, 'web')

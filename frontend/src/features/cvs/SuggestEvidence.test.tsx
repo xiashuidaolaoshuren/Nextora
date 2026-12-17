@@ -17,22 +17,51 @@ const row = {
   updatedAt: '2026-12-01T00:00:00Z',
 }
 
-function mount(api: ReturnType<typeof installMockApi>) {
+// The workspace reports the active provider and model; nothing in the UI knows either name in advance.
+const ANTHROPIC = { provider: 'Anthropic', model: 'claude-sonnet-5-5' }
+const DEEPSEEK = { provider: 'DeepSeek', model: 'deepseek-v4-pro' }
+const PROVIDERS = [ANTHROPIC, DEEPSEEK]
+
+const suggestLabel = (provider: string) => `Suggest evidence with ${provider}`
+
+function mount(api: ReturnType<typeof installMockApi>, active = ANTHROPIC) {
   api.on('GET', '/cv-versions', () => ({ body: [row] }))
   api.on('GET', '/workspace', () => ({
     body: {
       storage: 'local',
-      model: { available: true, provider: 'Anthropic', model: 'claude-sonnet-5-5' },
+      model: { available: true, provider: active.provider, model: active.model },
       disclosureVersion: 1,
     },
   }))
   renderAt(<CVsPage />, { path: '/cvs' })
 }
 
-describe('confirming a suggestion from a CV', () => {
-  it('issues one suggest_evidence grant, and a retry sends the same action', async () => {
+describe('the suggest button', () => {
+  it.each(PROVIDERS)('names $provider when the workspace reports it', async (active) => {
     const api = installMockApi()
-    mount(api)
+    mount(api, active)
+
+    const suggest = await screen.findByRole('button', { name: suggestLabel(active.provider) })
+    await waitFor(() => expect(suggest).toBeEnabled())
+  })
+
+  it('does not invent a provider when the workspace reports none', async () => {
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => ({ body: [row] }))
+    api.on('GET', '/workspace', () => ({
+      body: { storage: 'local', model: { available: true }, disclosureVersion: 1 },
+    }))
+    renderAt(<CVsPage />, { path: '/cvs' })
+
+    const suggest = await screen.findByRole('button', { name: 'Suggest evidence' })
+    await waitFor(() => expect(suggest).toBeEnabled())
+  })
+})
+
+describe.each(PROVIDERS)('confirming a suggestion from a CV under $provider', (active) => {
+  it('issues one suggest_evidence grant naming it, and a retry sends the same action', async () => {
+    const api = installMockApi()
+    mount(api, active)
     api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-1' } }))
     api.on('POST', '/confirmations', () => ({ body: { confirmationToken: 'token-1' } }))
     let attempts = 0
@@ -44,7 +73,7 @@ describe('confirming a suggestion from a CV', () => {
       return { body: { callId: null, disposition: 'completed', replayed: false } }
     })
 
-    const suggest = await screen.findByRole('button', { name: 'Suggest evidence with Claude' })
+    const suggest = await screen.findByRole('button', { name: suggestLabel(active.provider) })
     await waitFor(() => expect(suggest).toBeEnabled())
     fireEvent.click(suggest)
     const dialog = await screen.findByRole('dialog', { name: 'Suggest evidence from this CV' })
@@ -63,8 +92,8 @@ describe('confirming a suggestion from a CV', () => {
       resourceId: 'cv-1',
       actionId: expect.any(String),
       intent: {
-        provider: 'Anthropic',
-        model: 'claude-sonnet-5-5',
+        provider: active.provider,
+        model: active.model,
         disclosureVersion: 1,
         categories: ['extracted_cv_text'],
       },
@@ -96,7 +125,7 @@ describe('the grant states the disclosure the workspace reported', () => {
       body: { callId: null, disposition: 'completed', replayed: false },
     }))
 
-    const suggest = await screen.findByRole('button', { name: 'Suggest evidence with Claude' })
+    const suggest = await screen.findByRole('button', { name: suggestLabel('Example AI') })
     await waitFor(() => expect(suggest).toBeEnabled())
     fireEvent.click(suggest)
     const dialog = await screen.findByRole('dialog', { name: 'Suggest evidence from this CV' })
@@ -136,7 +165,7 @@ describe('retrying after a recorded terminal failure', () => {
       })
       api.on('GET', '/evidence', () => ({ body: [] }))
 
-      const suggest = await screen.findByRole('button', { name: 'Suggest evidence with Claude' })
+      const suggest = await screen.findByRole('button', { name: suggestLabel(ANTHROPIC.provider) })
       await waitFor(() => expect(suggest).toBeEnabled())
       fireEvent.click(suggest)
       const dialog = await screen.findByRole('dialog', { name: 'Suggest evidence from this CV' })
@@ -164,7 +193,7 @@ describe('suggestion results', () => {
     api.on('POST', '/confirmations', () => ({ body: { confirmationToken: 'token-1' } }))
     api.on('POST', '/cv-versions/cv-1/evidence-suggestions', reply)
     api.on('GET', '/evidence', () => ({ body: [] }))
-    const suggest = await screen.findByRole('button', { name: 'Suggest evidence with Claude' })
+    const suggest = await screen.findByRole('button', { name: suggestLabel(ANTHROPIC.provider) })
     await waitFor(() => expect(suggest).toBeEnabled())
     fireEvent.click(suggest)
     const dialog = await screen.findByRole('dialog', { name: 'Suggest evidence from this CV' })
@@ -211,22 +240,26 @@ describe('CVs without usable text', () => {
     renderAt(<CVsPage />, { path: '/cvs' })
 
     expect(await screen.findByText('Little or no text found. It may be a scanned PDF.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Suggest evidence with Claude' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Suggest evidence/ })).not.toBeInTheDocument()
   })
 })
 
-describe('suggesting evidence from a CV', () => {
+describe.each(PROVIDERS)('suggesting evidence from a CV under $provider', (active) => {
   it('opens a disclosure naming the provider, model and extracted CV text; cancel sends nothing', async () => {
     const api = installMockApi()
-    mount(api)
+    mount(api, active)
 
-    const suggest = await screen.findByRole('button', { name: 'Suggest evidence with Claude' })
+    const suggest = await screen.findByRole('button', { name: suggestLabel(active.provider) })
     await waitFor(() => expect(suggest).toBeEnabled())
     fireEvent.click(suggest)
     const dialog = await screen.findByRole('dialog', { name: 'Suggest evidence from this CV' })
-    expect(dialog).toHaveTextContent('Anthropic')
-    expect(dialog).toHaveTextContent('claude-sonnet-5-5')
-    expect(dialog).toHaveTextContent('the extracted text of this CV')
+    expect(dialog).toHaveTextContent(
+      `the extracted text of this CV to ${active.provider}, model ${active.model}.`,
+    )
+    // The other provider is never named in a disclosure for this one.
+    const other = PROVIDERS.find((candidate) => candidate !== active)
+    expect(dialog).not.toHaveTextContent(other!.provider)
+    expect(dialog).not.toHaveTextContent(other!.model)
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 

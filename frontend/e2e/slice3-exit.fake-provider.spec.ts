@@ -74,13 +74,31 @@ test('a CV becomes confirmed evidence and a pinned submission, and deletion keep
   await expect(row).toBeVisible()
 
   // 2. An explicit suggestion request, after the disclosure is shown and Send is pressed.
-  await row.getByRole('button', { name: 'Suggest evidence with Claude' }).click()
+  // The provider and model come from the running workspace, which NEXTORA_E2E_PROVIDER selects at launch.
+  const status = (await (await page.request.get('/api/v1/workspace')).json()) as {
+    model: { available: boolean; provider: string; model: string }
+  }
+  expect(status.model.available).toBe(true)
+  expect(status.model.provider).toBe(process.env.NEXTORA_E2E_PROVIDER === 'deepseek' ? 'DeepSeek' : 'Anthropic')
+  const grants: unknown[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/v1/confirmations')) {
+      grants.push(request.postDataJSON())
+    }
+  })
+  await row.getByRole('button', { name: `Suggest evidence with ${status.model.provider}` }).click()
   const suggest = page.getByRole('dialog', { name: 'Suggest evidence from this CV' })
-  await expect(suggest).toContainText('the extracted text of this CV')
+  await expect(suggest).toContainText(
+    `the extracted text of this CV to ${status.model.provider}, model ${status.model.model}`,
+  )
   expect(await providerCalls(page)).toBe(callsBefore)
   await suggest.getByRole('button', { name: 'Send and suggest' }).click()
   await expect(suggest.getByRole('status')).toHaveText('Suggestions are waiting under To review in Evidence.')
   expect(await providerCalls(page)).toBe(callsBefore + 1)
+  expect(grants).toHaveLength(1)
+  expect(grants[0]).toMatchObject({
+    intent: { provider: status.model.provider, model: status.model.model },
+  })
   await suggest.getByRole('button', { name: 'Cancel' }).click()
 
   // 3. Review: edit one suggestion from this CV, then confirm the edited version.

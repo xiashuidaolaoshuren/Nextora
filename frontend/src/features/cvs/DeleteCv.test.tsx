@@ -108,7 +108,7 @@ describe('permanent CV deletion', () => {
     expect(pending).toHaveAttribute('aria-disabled', 'true')
     expect(within(pending).queryByText('Backend 2026')).not.toBeInTheDocument()
     expect(within(pending).getByRole('button', { name: 'Unavailable' })).toBeDisabled()
-    expect(within(pending).queryByRole('button', { name: 'Suggest evidence with Claude' })).not.toBeInTheDocument()
+    expect(within(pending).queryByRole('button', { name: /^Suggest evidence/ })).not.toBeInTheDocument()
     expect(screen.getByText('Second CV')).toBeInTheDocument()
     expect(api.requests.some((r) => r.method === 'DELETE' && r.path === '/cv-versions/cv-1')).toBe(true)
 
