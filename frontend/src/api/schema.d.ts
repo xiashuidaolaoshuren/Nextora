@@ -84,6 +84,23 @@ export interface paths {
         patch: operations["patchJob"];
         trace?: never;
     };
+    "/jobs/{id}/extraction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Explicit provider action. Sends stored sanitized Job text only, verifies exact original quotes, merges without overwriting Candidate-owned fields or lists, and publishes atomically while the action and workspace remain current. */
+        post: operations["extractJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{id}/match": {
         parameters: {
             query?: never;
@@ -430,6 +447,8 @@ export interface components {
             fieldOrigins?: {
                 [key: string]: string;
             };
+            reviews?: components["schemas"]["JobReview"][];
+            legacyAmbiguousFields?: string[];
             /** Format: int64 */
             requirementsRevision?: number;
             sanitizations?: components["schemas"]["SanitizationNotice"][];
@@ -443,6 +462,38 @@ export interface components {
             start: number;
             end: number;
             reason: string;
+        };
+        SourceSpan: {
+            start: number;
+            end: number;
+        };
+        JobReview: {
+            field: string;
+            /** @enum {string} */
+            origin: "manual" | "user_edited" | "extracted";
+            /** @enum {string} */
+            reviewState: "accepted" | "needs_review";
+            /** @enum {string} */
+            quoteStatus: "verified" | "unverified" | "none";
+            quote?: string | null;
+            span?: components["schemas"]["SourceSpan"] | null;
+            reasonCode?: string | null;
+            /** Format: uuid */
+            itemId?: string | null;
+            proposal?: unknown;
+        };
+        JobExtractionRequest: {
+            /** Format: uuid */
+            actionId: string;
+            confirmationToken: string;
+        };
+        JobExtractionResult: {
+            /** Format: uuid */
+            callId?: string | null;
+            /** @enum {string} */
+            disposition: "completed" | "discarded" | "failed" | "interrupted";
+            replayed: boolean;
+            job?: components["schemas"]["Job"] | null;
         };
         LanguageRequirement: {
             /** Format: uuid */
@@ -1123,6 +1174,68 @@ export interface operations {
                 };
             };
             default: components["responses"]["Problem"];
+        };
+    };
+    extractJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobExtractionRequest"];
+            };
+        };
+        responses: {
+            /** @description Terminal or replayed action disposition with the current owned Job when still available */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobExtractionResult"];
+                };
+            };
+            /** @description Invalid strict request shape */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or foreign Job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Confirmation, action replay or Job text unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Active model provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getJobMatch: {

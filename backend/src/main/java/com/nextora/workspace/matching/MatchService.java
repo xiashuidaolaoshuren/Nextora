@@ -56,11 +56,13 @@ public class MatchService {
         Job job = snapshot.job();
         Profile profile = snapshot.profile();
         List<EligibilityCheckView> eligibility = evaluate(
+                job.id(),
                 job.workRightsRestrictions(),
                 job.languageRequirements(),
                 job.graduationConditions(),
                 job.deadline(),
                 job.experienceCaps(),
+                job.reviews(),
                 job.rawText(),
                 profile,
                 assessmentDate);
@@ -96,11 +98,13 @@ public class MatchService {
     }
 
     private static List<EligibilityCheckView> evaluate(
+            java.util.UUID jobId,
             List<WorkRightsRestrictionView> workRights,
             List<LanguageRequirementView> languages,
             List<GraduationConditionView> graduation,
             String deadline,
             List<ExperienceCapView> experienceCaps,
+            List<com.nextora.workspace.job.JobDtos.JobReviewView> reviews,
             String rawText,
             Profile profile,
             LocalDate assessmentDate) {
@@ -109,6 +113,21 @@ public class MatchService {
         rows.addAll(EligibilityRules.evaluateLanguages(languages, rawText, profile));
         rows.addAll(EligibilityRules.evaluateGraduation(graduation, deadline, rawText, profile, assessmentDate));
         rows.addAll(EligibilityRules.evaluateExperienceCaps(experienceCaps, rawText, profile));
+        if (reviews != null) {
+            for (var review : reviews) {
+                if (!"needs_review".equals(review.reviewState()) || review.itemId() == null
+                        || !(review.proposal() instanceof java.util.Map<?, ?> proposal)) continue;
+                Object kind = proposal.get("kind");
+                if (kind == null) continue;
+                String dimension = String.valueOf(kind);
+                if (!List.of("work_rights", "language", "graduation", "experience_cap").contains(dimension)) continue;
+                rows.removeIf(row -> dimension.equals(row.dimension())
+                        && "JOB_CONDITION_NOT_STATED".equals(row.reasonCode()));
+                String reason = review.reasonCode() == null ? "JOB_CONDITION_UNRECOGNIZED" : review.reasonCode();
+                rows.add(new EligibilityCheckView(dimension, "unknown", reason, null, review.itemId(),
+                        "extracted", review.quoteStatus(), null, null, null, null, null));
+            }
+        }
         return List.copyOf(rows);
     }
 
@@ -116,11 +135,13 @@ public class MatchService {
             JobAssessmentSnapshot j, Profile profile, LocalDate assessmentDate) {
         JobSummary s = j.summary();
         List<EligibilityCheckView> checks = evaluate(
+                s.id(),
                 j.workRightsRestrictions(),
                 j.languageRequirements(),
                 j.graduationConditions(),
                 s.deadline(),
                 j.experienceCaps(),
+                j.reviews(),
                 j.rawText(),
                 profile,
                 assessmentDate);

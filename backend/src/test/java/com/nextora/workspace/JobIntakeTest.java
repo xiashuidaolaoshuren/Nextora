@@ -41,6 +41,29 @@ class JobIntakeTest {
     }
 
     @Test
+    void requirementPriorityAndRepeatedEmptyClearsDoNotAdvanceMembershipRevision() throws Exception {
+        String created = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"requirements\":[{\"text\":\"Build systems\",\"priority\":\"must_have\"}]}")
+                .retrieve().toEntity(String.class).getBody();
+        JsonNode job = objectMapper.readTree(created).get("job");
+        UUID id = UUID.fromString(job.get("id").asString());
+        long revision = job.get("requirementsRevision").asLong();
+        String itemId = job.get("requirements").get(0).get("id").asString();
+        JsonNode priorityOnly = objectMapper.readTree(client().patch().uri("/api/v1/jobs/" + id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"requirements\":[{\"id\":\"" + itemId + "\",\"text\":\"Build systems\",\"priority\":\"nice_to_have\"}]}")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(priorityOnly.get("requirementsRevision").asLong()).isEqualTo(revision);
+        assertThat(priorityOnly.get("requirements").get(0).get("priority").asString()).isEqualTo("nice_to_have");
+        objectMapper.readTree(client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON)
+                .body("{\"requirements\":[]}").retrieve().toEntity(String.class).getBody());
+        JsonNode clearedAgain = objectMapper.readTree(client().patch().uri("/api/v1/jobs/" + id)
+                .contentType(MediaType.APPLICATION_JSON).body("{\"requirements\":null}")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(clearedAgain.get("requirementsRevision").asLong()).isEqualTo(revision + 1);
+    }
+
+    @Test
     void manualOnlyCreate() throws Exception {
         String body =
                 """

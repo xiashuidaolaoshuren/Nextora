@@ -48,6 +48,9 @@ class MatchApiTest {
     @Autowired
     MutableClock mutableClock;
 
+    @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
     private RestClient client() {
         return RestClient.builder().baseUrl("http://localhost:" + port).build();
     }
@@ -337,6 +340,33 @@ class MatchApiTest {
         assertThat(listed.get("eligibilitySummary").get("unknownCount").asInt()).isEqualTo(unknowns);
         assertThat(listed.get("eligibilitySummary").get("assessmentDate").asString())
                 .isEqualTo(detail.get("assessmentDate").asString());
+    }
+
+    @Test
+    void reviewOnlyExtractedConditionYieldsUnknownInDetailAndListSummaries() throws Exception {
+        String created = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"rawText\":\"Recent graduates welcome.\"}")
+                .retrieve().toEntity(String.class).getBody();
+        UUID jobId = UUID.fromString(objectMapper.readTree(created).get("job").get("id").asString());
+        jdbc.sql("""
+                        UPDATE job SET extraction_reviews=CAST(:r AS jsonb) WHERE id=:id
+                        """).param("r", "[{\"field\":\"graduationConditions\",\"origin\":\"extracted\","
+                        + "\"reviewState\":\"needs_review\",\"quoteStatus\":\"verified\","
+                        + "\"quote\":\"Recent graduates welcome.\",\"reasonCode\":\"QUOTE_MISMATCHES_CONDITION\","
+                        + "\"itemId\":\"33333333-3333-4333-8333-333333333333\","
+                        + "\"proposal\":{\"kind\":\"graduation\",\"text\":\"Recent graduates\"}}]")
+                .param("id", jobId).update();
+        JsonNode match = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(match.get("eligibility")).hasSize(4);
+        JsonNode graduation = findEligibility(match, "graduation");
+        assertThat(graduation.get("status").asString()).isEqualTo("unknown");
+        assertThat(graduation.get("reasonCode").asString()).isEqualTo("QUOTE_MISMATCHES_CONDITION");
+        assertThat(graduation.get("conditionId").asString()).isEqualTo("33333333-3333-4333-8333-333333333333");
+        JsonNode list = objectMapper.readTree(client().get().uri("/api/v1/jobs").retrieve().toEntity(String.class).getBody());
+        JsonNode entry = null;
+        for (JsonNode item : list) if (jobId.toString().equals(item.get("id").asString())) entry = item;
+        assertThat(entry.get("eligibilitySummary").get("unknownCount").asInt()).isEqualTo(4);
     }
 
     private static JsonNode findEligibility(JsonNode match, String dimension) {

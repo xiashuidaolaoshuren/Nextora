@@ -152,6 +152,54 @@ paths:
                 $ref: '#/components/schemas/Problem'
         default:
           $ref: '#/components/responses/Problem'
+  /jobs/{id}/extraction:
+    post:
+      operationId: extractJob
+      description: Explicit provider action. Sends stored sanitized Job text only, verifies exact original quotes, merges without overwriting Candidate-owned fields or lists, and publishes atomically while the action and workspace remain current.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobExtractionRequest'
+      responses:
+        '200':
+          description: Terminal or replayed action disposition with the current owned Job when still available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobExtractionResult'
+        '400':
+          description: Invalid strict request shape
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Missing or foreign Job
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Confirmation, action replay or Job text unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Active model provider unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /jobs/{id}/match:
     get:
       operationId: getJobMatch
@@ -840,6 +888,14 @@ components:
               type: object
               additionalProperties:
                 type: string
+            reviews:
+              type: array
+              items:
+                $ref: '#/components/schemas/JobReview'
+            legacyAmbiguousFields:
+              type: array
+              items:
+                type: string
             requirementsRevision:
               type: integer
               format: int64
@@ -880,6 +936,74 @@ components:
           type: integer
         reason:
           type: string
+    SourceSpan:
+      type: object
+      additionalProperties: false
+      required: [start, end]
+      properties:
+        start:
+          type: integer
+          minimum: 0
+        end:
+          type: integer
+          minimum: 0
+    JobReview:
+      type: object
+      required: [field, origin, reviewState, quoteStatus]
+      properties:
+        field:
+          type: string
+        origin:
+          type: string
+          enum: [manual, user_edited, extracted]
+        reviewState:
+          type: string
+          enum: [accepted, needs_review]
+        quoteStatus:
+          type: string
+          enum: [verified, unverified, none]
+        quote:
+          type: string
+          nullable: true
+        span:
+          allOf:
+            - $ref: '#/components/schemas/SourceSpan'
+          nullable: true
+        reasonCode:
+          type: string
+          nullable: true
+        itemId:
+          type: string
+          format: uuid
+          nullable: true
+        proposal: {}
+    JobExtractionRequest:
+      type: object
+      additionalProperties: false
+      required: [actionId, confirmationToken]
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        confirmationToken:
+          type: string
+    JobExtractionResult:
+      type: object
+      required: [disposition, replayed]
+      properties:
+        callId:
+          type: string
+          format: uuid
+          nullable: true
+        disposition:
+          type: string
+          enum: [completed, discarded, failed, interrupted]
+        replayed:
+          type: boolean
+        job:
+          allOf:
+            - $ref: '#/components/schemas/Job'
+          nullable: true
     LanguageRequirement:
       type: object
       required:

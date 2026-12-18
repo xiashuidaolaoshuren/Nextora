@@ -1,0 +1,65 @@
+[
+  {
+    "id": "en-graduate-analyst",
+    "language": "en",
+    "privacy": "fictional",
+    "rawText": "Graduate Data Analyst\nHiring Company: Fictional Harbour Analytics Ltd\nLocation: Central\nFluent English required.\nNo more than 2 years of full-time work experience.\nBuild reliable reporting tools.",
+    "expected": {
+      "title": {"value": "Graduate Data Analyst", "quote": "Graduate Data Analyst"},
+      "hiringCompany": {"value": "Fictional Harbour Analytics Ltd", "quote": "Hiring Company: Fictional Harbour Analytics Ltd"},
+      "district": {"value": "Central", "quote": "Location: Central"},
+      "conditions": [
+        {"kind": "language", "language": "english", "level": "fluent", "quote": "Fluent English required."},
+        {"kind": "experience_cap", "maxMonths": 24, "scope": "total_full_time", "quote": "No more than 2 years of full-time work experience."}
+      ],
+      "requirements": [{"text": "Build reliable reporting tools.", "priority": "must_have", "quote": "Build reliable reporting tools."}]
+    }
+  },
+  {
+    "id": "zh-traditional-recruiter",
+    "language": "zh-Hant",
+    "privacy": "fictional",
+    "rawText": "招聘機構：虛構人才顧問有限公司\r\n客戶：虛構海港服務有限公司\r\n職位：見習顧問\r\n入職要求：流利廣東話及英語。\r\n須於過去兩年內畢業。\r\n工作地點：觀塘",
+    "expected": {
+      "title": {"value": "見習顧問", "quote": "職位：見習顧問"},
+      "posterName": {"value": "虛構人才顧問有限公司", "quote": "招聘機構：虛構人才顧問有限公司"},
+      "hiringCompany": {"value": "虛構海港服務有限公司", "quote": "客戶：虛構海港服務有限公司"},
+      "posterType": "recruiter",
+      "district": {"value": "觀塘", "quote": "工作地點：觀塘"},
+      "conditions": [
+        {"kind": "language", "language": "cantonese", "level": "fluent", "quote": "流利廣東話"},
+        {"kind": "graduation", "windowKind": "relative", "relativeMonths": 24, "quote": "須於過去兩年內畢業。"}
+      ]
+    }
+  },
+  {
+    "id": "mixed-scripts",
+    "language": "mixed",
+    "privacy": "fictional",
+    "rawText": "Software Engineer 軟件工程師\nCompany: Fictional Lantern Systems Ltd\nLocation: Sha Tin 沙田\n英文及普通話 required: Fluent English, conversational Mandarin.\nMust be a Hong Kong permanent resident.",
+    "expected": {
+      "title": {"value": "Software Engineer 軟件工程師", "quote": "Software Engineer 軟件工程師"},
+      "hiringCompany": {"value": "Fictional Lantern Systems Ltd", "quote": "Company: Fictional Lantern Systems Ltd"},
+      "district": {"value": "Sha Tin 沙田", "quote": "Location: Sha Tin 沙田"},
+      "conditions": [
+        {"kind": "language", "language": "english", "level": "fluent", "quote": "Fluent English"},
+        {"kind": "language", "language": "mandarin", "level": "conversational", "quote": "conversational Mandarin"},
+        {"kind": "work_rights", "kindValue": "permanent_residency", "quote": "Must be a Hong Kong permanent resident."}
+      ]
+    }
+  },
+  {
+    "id": "ambiguous-and-poor-structure",
+    "language": "mixed",
+    "privacy": "fictional",
+    "rawText": "我們正在招聘！\nFluent English preferred.\nRecent graduates welcome.\nPermanent residency or valid HKID.\n有意請聯絡虛構聯絡人。",
+    "expected": {
+      "title": null,
+      "hiringCompany": null,
+      "posterType": "unknown",
+      "conditions": [],
+      "requirements": [],
+      "mustStayReviewOnly": ["Fluent English preferred.", "Recent graduates welcome.", "Permanent residency or valid HKID."]
+    }
+  }
+]
