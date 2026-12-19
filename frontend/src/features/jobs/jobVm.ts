@@ -23,6 +23,35 @@ export interface JobRequirementVm {
   origin: string
 }
 
+export type JobReviewVm = components['schemas']['JobReview']
+
+export interface FieldReviewVm {
+  state: string
+  reasonCode: string | null
+  quoteStatus: string
+  quote: string | null
+  span: { start: number; end: number } | null
+}
+
+export interface FieldVm {
+  origin: string | null
+  review: FieldReviewVm | null
+}
+
+// Scalar Job fields in display order. Poster and Hiring Company are separate rows.
+export const JOB_FIELD_KEYS = [
+  'title',
+  'hiringCompany',
+  'posterName',
+  'posterType',
+  'district',
+  'workMode',
+  'salary',
+  'deadline',
+  'employmentType',
+  'experienceLevel',
+] as const
+
 export interface JobDetailVm {
   id: string
   title: TitleVm
@@ -30,6 +59,7 @@ export interface JobDetailVm {
   originalText: string | null
   sourceUrl: string | null
   fieldOrigins: Record<string, string>
+  fields: Record<string, FieldVm>
   requirements: JobRequirementVm[]
 }
 
@@ -75,6 +105,28 @@ function eligibilityOf(job: JobSummary): JobRowVm['eligibility'] {
     : null
 }
 
+function fieldsOf(job: Job): Record<string, FieldVm> {
+  const origins = job.fieldOrigins ?? {}
+  const reviews = job.reviews ?? []
+  const fields: Record<string, FieldVm> = {}
+  for (const key of JOB_FIELD_KEYS) {
+    const review = reviews.find((r) => r.field === key)
+    fields[key] = {
+      origin: origins[key] ?? null,
+      review: review
+        ? {
+            state: review.reviewState,
+            reasonCode: review.reasonCode ?? null,
+            quoteStatus: review.quoteStatus,
+            quote: review.quote ?? null,
+            span: review.span ?? null,
+          }
+        : null,
+    }
+  }
+  return fields
+}
+
 export function toJobDetailVm(job: Job): JobDetailVm {
   return {
     id: job.id,
@@ -83,6 +135,7 @@ export function toJobDetailVm(job: Job): JobDetailVm {
     originalText: job.rawText ?? null,
     sourceUrl: nonEmpty(job.sourceUrl),
     fieldOrigins: { ...(job.fieldOrigins ?? {}) },
+    fields: fieldsOf(job),
     requirements: (job.requirements ?? []).map((r) => ({
       id: r.id,
       text: r.text,

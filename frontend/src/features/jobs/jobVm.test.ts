@@ -78,3 +78,46 @@ describe('toJobDetailVm', () => {
     expect(vm.fieldOrigins.hiringCompany).toBeUndefined()
   })
 })
+
+describe('toJobDetailVm field rows', () => {
+  it('keeps Poster and Hiring Company separate, with origin and the review of each field', () => {
+    const job = {
+      id: '22222222-2222-4222-8222-222222222222',
+      status: 'needs_review',
+      createdAt: '2026-11-20T08:00:00Z',
+      updatedAt: '2026-11-20T08:00:00Z',
+      rawText: 'Harbourline Bank hires through a recruiter.',
+      hiringCompany: 'Harbourline Bank',
+      posterName: 'TalentBridge',
+      fieldOrigins: { hiringCompany: 'extracted', posterName: 'extracted', posterType: 'user_edited' },
+      reviews: [
+        {
+          field: 'posterType',
+          origin: 'extracted',
+          reviewState: 'needs_review',
+          quoteStatus: 'unverified',
+          quote: 'through a recruiter',
+          span: null,
+          reasonCode: 'AMBIGUOUS_ATTRIBUTION',
+          itemId: null,
+        },
+      ],
+      requirements: [],
+    } as unknown as Job
+
+    const vm = toJobDetailVm(job)
+
+    expect(vm.fields.hiringCompany).toEqual({ origin: 'extracted', review: null })
+    expect(vm.fields.posterName).toEqual({ origin: 'extracted', review: null })
+    expect(vm.fields.posterType).toEqual({
+      origin: 'user_edited',
+      review: {
+        state: 'needs_review',
+        reasonCode: 'AMBIGUOUS_ATTRIBUTION',
+        quoteStatus: 'unverified',
+        quote: 'through a recruiter',
+        span: null,
+      },
+    })
+  })
+})
