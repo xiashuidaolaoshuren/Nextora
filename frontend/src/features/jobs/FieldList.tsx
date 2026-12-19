@@ -300,6 +300,7 @@ export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (fie
           const origin = job.fieldOrigins?.[key] ?? null
           const review = (job.reviews ?? []).find((r) => r.field === key) ?? null
           const verified = review?.quoteStatus === 'verified' && review.span != null
+          const needsReview = review?.reviewState === 'needs_review'
           return (
             <div className="field-row" id={`field-${key}`} key={key}>
               <div className="f-label">{label}</div>
@@ -314,7 +315,7 @@ export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (fie
               </div>
               <div className="f-meta">
                 {origin ? <span className="tag tag-origin">{t(originMessage(origin))}</span> : null}
-                {review ? <span className="tag tag-review">{t('job.review.needsReview')}</span> : null}
+                {needsReview ? <span className="tag tag-review">{t('job.review.needsReview')}</span> : null}
                 {verified ? (
                   <button
                     type="button"

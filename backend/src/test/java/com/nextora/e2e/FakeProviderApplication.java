@@ -41,6 +41,21 @@ public final class FakeProviderApplication {
             ]}
             """;
 
+    // Synthetic extraction in the extract_job schema, quoting the synthetic mixed-language ad in the Slice 4 browser run.
+    // The employment-type quote is deliberately not in the ad, so it must stay review-only with no highlight.
+    static final String EXTRACTION = """
+            {"title":{"value":"Junior Data Analyst","quote":"Junior Data Analyst"},
+             "hiringCompany":{"value":"Kai Tak Analytics Ltd","quote":"Kai Tak Analytics Ltd"},
+             "posterName":null,"posterType":null,"district":null,"workMode":null,
+             "salaryMinHkdMonthly":null,"salaryMaxHkdMonthly":null,
+             "deadline":{"value":"2026-12-31","quote":"Apply by 2026-12-31"},
+             "employmentType":{"value":"full_time","quote":"Full-time permanent role"},
+             "experienceLevel":null,
+             "conditions":[],
+             "requirements":[{"priority":"must_have","text":"SQL and Python for data analysis",
+                              "quote":"SQL and Python for data analysis"}]}
+            """;
+
     private static final AtomicInteger PROVIDER_CALLS = new AtomicInteger();
     private static volatile URI deepSeekLoopbackOrigin;
 
@@ -93,7 +108,8 @@ public final class FakeProviderApplication {
             }
             var request = json.readTree(requestBody);
             String text = request.path("system").asString().contains("Propose discrete evidence claims")
-                    ? SUGGESTIONS : "{}";
+                    ? SUGGESTIONS
+                    : request.path("system").asString().contains("Extract structured Job fields") ? EXTRACTION : "{}";
             String response = """
                     {"id":"msg_fixture","type":"message","model":"fake-provider-model","role":"assistant",
                      "content":[{"type":"text","text":%s}],"stop_reason":"end_turn","stop_sequence":null,
@@ -126,8 +142,12 @@ public final class FakeProviderApplication {
             }
             return (purpose, input, timeout) -> {
                 calls.incrementAndGet();
-                return new TaskProvider.ProviderReply(
-                        "suggest_evidence".equals(purpose) ? SUGGESTIONS : "{}", 5, 6);
+                String reply = switch (purpose) {
+                    case "suggest_evidence" -> SUGGESTIONS;
+                    case "extract_job" -> EXTRACTION;
+                    default -> "{}";
+                };
+                return new TaskProvider.ProviderReply(reply, 5, 6);
             };
         }
 

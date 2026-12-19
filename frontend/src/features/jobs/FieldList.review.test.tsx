@@ -80,6 +80,31 @@ describe('field rows show where a value came from', () => {
     expect(onShowSource).toHaveBeenCalledWith('posterType')
   })
 
+  it('does not flag an accepted field with a verified quote as needing review', () => {
+    renderFields(
+      jobWith({
+        title: 'Junior Data Analyst',
+        fieldOrigins: { title: 'extracted' },
+        reviews: [
+          {
+            field: 'title',
+            origin: 'extracted',
+            reviewState: 'accepted',
+            quoteStatus: 'verified',
+            quote: 'Junior Data Analyst',
+            span: { start: 8, end: 27 },
+            reasonCode: null,
+            itemId: null,
+          },
+        ],
+      }),
+    )
+
+    const title = row('Title')
+    expect(within(title).queryByText('Needs review')).toBeNull()
+    expect(within(title).getByRole('button', { name: 'Show Title quote in the original text' })).toBeInTheDocument()
+  })
+
   it('shows an unverified quote as not found, with no button and no highlight', () => {
     renderFields(
       jobWith({
