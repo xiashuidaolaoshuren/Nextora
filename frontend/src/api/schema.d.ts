@@ -117,6 +117,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{id}/match/evidence-fit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Explicit provider action. Sends only saved Job Requirements and Confirmed Evidence claims, validates cited Evidence IDs, and publishes only while inputs and the latest admitted refresh remain current. No automatic refresh on reads or edits. */
+        post: operations["refreshEvidenceFit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications": {
         parameters: {
             query?: never;
@@ -612,6 +629,7 @@ export interface components {
         };
         JobListEntry: components["schemas"]["JobSummary"] & {
             eligibilitySummary: components["schemas"]["EligibilitySummary"];
+            fitSummary: components["schemas"]["FitSummary"];
         };
         MatchView: {
             /** Format: uuid */
@@ -624,6 +642,60 @@ export interface components {
             /** @description One row per stated Job condition, in family order. A family with no stated condition contributes one "JOB_CONDITION_NOT_STATED" row. Rows sharing a dimension are independent. */
             eligibility: components["schemas"]["EligibilityCheck"][];
             preferences: components["schemas"]["PreferenceComparison"][];
+            fit: components["schemas"]["FitView"];
+        };
+        FitSummary: {
+            /** @enum {string} */
+            state: "not_run" | "current" | "stale" | "unable_to_assess";
+        };
+        FitInputRevision: {
+            /** Format: int64 */
+            jobRequirementsRevision: number;
+            /** Format: int64 */
+            confirmedEvidenceRevision: number;
+        };
+        FitMapping: {
+            /** Format: uuid */
+            requirementId: string;
+            /** @enum {string} */
+            support: "direct" | "transferable" | "none" | "unable_to_assess";
+            evidenceIds: string[];
+            note?: string;
+            reasonCode?: string;
+        };
+        FitView: {
+            /** @enum {string} */
+            state: "not_run" | "current" | "stale" | "unable_to_assess";
+            reasonCode?: string;
+            refreshing: boolean;
+            inputRevision: components["schemas"]["FitInputRevision"];
+            /** Format: int64 */
+            refreshSequence: number;
+            /** Format: date-time */
+            computedAt?: string;
+            mappings: components["schemas"]["FitMapping"][];
+            previous?: components["schemas"]["FitPrevious"];
+        };
+        FitPrevious: {
+            /** Format: date-time */
+            computedAt: string;
+            inputRevision: components["schemas"]["FitInputRevision"];
+            /** Format: int64 */
+            refreshSequence: number;
+            mappings: components["schemas"]["FitMapping"][];
+        };
+        EvidenceFitRefreshRequest: {
+            /** Format: uuid */
+            actionId: string;
+            confirmationToken: string;
+        };
+        EvidenceFitRefreshResult: {
+            /** Format: uuid */
+            callId?: string;
+            /** @enum {string} */
+            disposition: "completed" | "discarded" | "failed" | "interrupted";
+            replayed: boolean;
+            fit: components["schemas"]["FitView"];
         };
         EligibilityCheck: {
             /** @enum {string} */
@@ -1256,6 +1328,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    refreshEvidenceFit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceFitRefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description Terminal or replayed action disposition with the current owner-scoped fit view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceFitRefreshResult"];
+                };
+            };
+            /** @description Invalid strict request shape */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or foreign Job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Confirmation, action replay, incomplete inputs, changed inputs or superseded refresh */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Active model provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             default: components["responses"]["Problem"];

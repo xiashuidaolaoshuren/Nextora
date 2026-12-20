@@ -66,12 +66,18 @@ public class JobRepository {
     }
 
     List<JobAssessmentSnapshot> listAssessmentSnapshots(UUID userId) {
-        record JobRow(JobSummary summary, String rawText, List<JobReviewView> reviews) {}
+        record JobRow(JobSummary summary, String rawText, List<JobReviewView> reviews,
+                      long requirementsRevision, boolean hasRequirements) {}
         List<JobRow> rows = jdbc.sql(
                         """
                                 SELECT id, title, hiring_company, poster_name, poster_type, district, work_mode,
                                        salary_min_hkd_monthly, salary_max_hkd_monthly, deadline, employment_type,
                                        experience_level, status, created_at, updated_at, extraction_reviews,
+                                       requirements_revision,
+                                       EXISTS (
+                                           SELECT 1 FROM job_requirement r
+                                           WHERE r.user_id = job.user_id AND r.job_id = job.id
+                                       ) AS has_requirements,
                                        CASE WHEN EXISTS (
                                                 SELECT 1 FROM job_language_requirement c WHERE c.user_id = job.user_id AND c.job_id = job.id AND c.origin NOT IN ('manual', 'user_edited')
                                             ) OR EXISTS (
@@ -87,7 +93,8 @@ public class JobRepository {
                                 """)
                 .param("u", userId)
                 .query((rs, rowNum) -> new JobRow(toSummary(rs), rs.getString("cond_raw_text"),
-                        readReviews(rs.getString("extraction_reviews"))))
+                        readReviews(rs.getString("extraction_reviews")), rs.getLong("requirements_revision"),
+                        rs.getBoolean("has_requirements")))
                 .list();
         if (rows.isEmpty()) {
             return List.of();
@@ -179,7 +186,9 @@ public class JobRepository {
                     wrByJob.getOrDefault(jid, List.of()),
                     gradByJob.getOrDefault(jid, List.of()),
                     expByJob.getOrDefault(jid, List.of()),
-                    row.reviews()));
+                    row.reviews(),
+                    row.requirementsRevision(),
+                    row.hasRequirements()));
         }
         return result;
     }

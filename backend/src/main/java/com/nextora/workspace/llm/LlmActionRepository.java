@@ -4,7 +4,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -59,6 +62,30 @@ class LlmActionRepository {
                             AND epoch = :epoch AND disposition = 'reserved')
                         """).param("owner", owner).param("action", action).param("epoch", epoch)
                 .query(Boolean.class).single();
+    }
+
+    Map<UUID, FitActionMetadata> fitActionMetadata(UUID owner, Collection<UUID> actionIds) {
+        if (actionIds.isEmpty()) return Map.of();
+        Map<UUID, FitActionMetadata> found = new LinkedHashMap<>();
+        jdbc.sql("""
+                        SELECT a.action_id, a.target_id, a.disposition,
+                            (SELECT l.id FROM llm_call_log l
+                             WHERE l.user_id = a.user_id AND l.llm_action_id = a.id
+                             ORDER BY l.attempt_ordinal DESC LIMIT 1) AS latest_call_id
+                        FROM llm_action a
+                        WHERE a.user_id = :owner AND a.purpose = 'map_requirements'
+                        """)
+                .param("owner", owner)
+                .query((rs, row) -> {
+                    UUID actionId = rs.getObject("action_id", UUID.class);
+                    return new FitActionMetadata(actionId, rs.getObject("target_id", UUID.class),
+                            rs.getString("disposition"), rs.getObject("latest_call_id", UUID.class));
+                })
+                .list()
+                .forEach(metadata -> {
+                    if (actionIds.contains(metadata.actionId())) found.put(metadata.actionId(), metadata);
+                });
+        return Map.copyOf(found);
     }
 
     UUID latestCallId(UUID owner, UUID actionRowId) {

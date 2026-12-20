@@ -1,6 +1,7 @@
 package com.nextora.workspace.matching;
 
 import com.nextora.workspace.common.OwnerWorkGate;
+import com.nextora.workspace.evidence.EvidenceService;
 import com.nextora.workspace.job.JobDtos.ExperienceCapView;
 import com.nextora.workspace.job.JobDtos.GraduationConditionView;
 import com.nextora.workspace.job.JobDtos.Job;
@@ -30,26 +31,33 @@ public class MatchService {
 
     private final JobService jobService;
     private final ProfileService profileService;
+    private final EvidenceService evidenceService;
+    private final EvidenceFitService evidenceFitService;
     private final OwnerWorkGate ownerWorkGate;
     private final Clock clock;
 
     public MatchService(
             JobService jobService,
             ProfileService profileService,
+            EvidenceService evidenceService,
+            EvidenceFitService evidenceFitService,
             OwnerWorkGate ownerWorkGate,
             Clock clock) {
         this.jobService = jobService;
         this.profileService = profileService;
+        this.evidenceService = evidenceService;
+        this.evidenceFitService = evidenceFitService;
         this.ownerWorkGate = ownerWorkGate;
         this.clock = clock;
     }
 
     public MatchView get(UUID jobId) {
-        record Snapshot(Job job, Profile profile, Instant assessedAt) {}
+        record Snapshot(Job job, Profile profile, FitView fit, Instant assessedAt) {}
         Snapshot snapshot = ownerWorkGate.inOwnerTransaction(() -> {
             Job job = jobService.find(jobId);
             Profile profile = profileService.get();
-            return new Snapshot(job, profile, clock.instant());
+            var presence = evidenceService.confirmedPresence();
+            return new Snapshot(job, profile, evidenceFitService.view(job, presence), clock.instant());
         });
 
         LocalDate assessmentDate = snapshot.assessedAt().atZone(HK_ZONE).toLocalDate();
@@ -80,20 +88,27 @@ public class MatchService {
                 snapshot.assessedAt(),
                 assessmentDate,
                 eligibility,
-                preferences);
+                preferences,
+                snapshot.fit());
     }
 
     public List<JobListEntry> listJobs() {
-        record ListSnapshot(List<JobAssessmentSnapshot> jobs, Profile profile, Instant assessedAt) {}
-        ListSnapshot snapshot = ownerWorkGate.inOwnerTransaction(() -> new ListSnapshot(
-                jobService.listAssessmentSnapshots(),
-                profileService.get(),
-                clock.instant()));
+        record ListSnapshot(List<JobAssessmentSnapshot> jobs, Profile profile, Instant assessedAt,
+                            java.util.Map<UUID, FitSummaryView> fitSummaries) {}
+        ListSnapshot snapshot = ownerWorkGate.inOwnerTransaction(() -> {
+            List<JobAssessmentSnapshot> jobs = jobService.listAssessmentSnapshots();
+            var presence = evidenceService.confirmedPresence();
+            return new ListSnapshot(
+                    jobs,
+                    profileService.get(),
+                    clock.instant(),
+                    evidenceFitService.summaries(jobs, presence));
+        });
 
         LocalDate assessmentDate = snapshot.assessedAt().atZone(HK_ZONE).toLocalDate();
         Profile profile = snapshot.profile();
         return snapshot.jobs().stream()
-                .map(j -> toListEntry(j, profile, assessmentDate))
+                .map(j -> toListEntry(j, profile, assessmentDate, snapshot.fitSummaries().get(j.summary().id())))
                 .toList();
     }
 
@@ -132,7 +147,7 @@ public class MatchService {
     }
 
     private static JobListEntry toListEntry(
-            JobAssessmentSnapshot j, Profile profile, LocalDate assessmentDate) {
+            JobAssessmentSnapshot j, Profile profile, LocalDate assessmentDate, FitSummaryView fitSummary) {
         JobSummary s = j.summary();
         List<EligibilityCheckView> checks = evaluate(
                 s.id(),
@@ -170,6 +185,7 @@ public class MatchService {
                 s.status(),
                 s.createdAt(),
                 s.updatedAt(),
-                new EligibilitySummaryView(conflicts, unknowns, RULES_VERSION, assessmentDate));
+                new EligibilitySummaryView(conflicts, unknowns, RULES_VERSION, assessmentDate),
+                fitSummary);
     }
 }

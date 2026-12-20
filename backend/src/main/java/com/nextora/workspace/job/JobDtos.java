@@ -118,5 +118,7 @@ public final class JobDtos {
             List<WorkRightsRestrictionView> workRightsRestrictions,
             List<GraduationConditionView> graduationConditions,
             List<ExperienceCapView> experienceCaps,
-            List<JobReviewView> reviews) {}
+            List<JobReviewView> reviews,
+            long requirementsRevision,
+            boolean hasRequirements) {}
 }
