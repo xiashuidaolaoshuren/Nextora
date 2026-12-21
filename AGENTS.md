@@ -19,7 +19,7 @@ Next: an implementation plan for the workspace core (`/writing-plans` on the spe
 
 | Path | Contents |
 |---|---|
-| `CONTEXT.md` | Domain language (Candidate, Job, Application, Evidence Item, Evidence Fit, and so on). Use these terms exactly. |
+| `GLOSSARY.md` | Domain language (Candidate, Job, Application, Evidence Item, Evidence Fit, and so on). Use these terms exactly. |
 | `docs/superpowers/specs/2026-11-11-workspace-core-design.md` | **Source of truth for behavior** of sub-project 1, the workspace core. |
 | `docs/adr/` | Architecture decisions 0001 to 0007. |
 | `docs/roadmap.md` | Sub-projects 1 to 7, their order and decision gates. |

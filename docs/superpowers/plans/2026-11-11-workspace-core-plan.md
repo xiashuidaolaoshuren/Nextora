@@ -7,7 +7,7 @@
 
 ## Discovery and scope
 
-- **Reuse:** [CONTEXT.md](../../../CONTEXT.md) for domain terms, [ADRs 0001–0007](../../adr/) for boundaries, and the [UI brief](../../design/ui-brief.md) and [prototype notes](../../design/prototype-notes.md) for presentation and known gaps. The tracked tree contains documentation only; there are no runtime modules, tests, or toolchain files to extend. The spec still says “Draft for review”; this plan treats the user's system-design completion as the handoff to planning. It does not change the spec's status or content.
+- **Reuse:** [GLOSSARY.md](../../../GLOSSARY.md) for domain terms, [ADRs 0001–0007](../../adr/) for boundaries, and the [UI brief](../../design/ui-brief.md) and [prototype notes](../../design/prototype-notes.md) for presentation and known gaps. The tracked tree contains documentation only; there are no runtime modules, tests, or toolchain files to extend. The spec still says “Draft for review”; this plan treats the user's system-design completion as the handoff to planning. It does not change the spec's status or content.
 - **Constraints:** One Spring Boot application, one PostgreSQL database, local file storage, one same-origin browser app, no telemetry. Every domain operation is reachable through the public backend API. Every user-owned record is scoped to `CurrentUser`; UI state and opaque IDs are not ownership checks. The spec governs behavior when the prototype differs.
 - **Anti-goals:** No reuse of prototype or reference-product code/assets, no fetching source links, no OCR, no scores or bands, no generated application materials, no hosted auth, no agent, and no import or restore. English ships; Chinese inputs work without script conversion. Prototype sample controls are not production features.
 
