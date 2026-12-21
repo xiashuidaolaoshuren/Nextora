@@ -6,8 +6,19 @@ import { ErrorNotice } from '../../ui/ErrorNotice'
 import { useWorkspace } from '../workspace/useWorkspace'
 import { type RefreshAttempt, useRefreshFit } from './useRefreshFit'
 
+// Each state words and styles the same action for its context. All of them run the same confirmed refresh.
+export type FitRefreshVariant = 'check' | 'stale' | 'retry' | 'current'
+
+const VARIANT: Record<FitRefreshVariant, { open: MessageId; openGeneric: MessageId; className: string }> = {
+  check: { open: 'fit.refresh.open', openGeneric: 'fit.refresh.openGeneric', className: 'btn btn-primary' },
+  stale: { open: 'fit.refresh.refreshOpen', openGeneric: 'fit.refresh.refreshOpenGeneric', className: 'btn btn-primary' },
+  retry: { open: 'fit.refresh.retryOpen', openGeneric: 'fit.refresh.retryOpenGeneric', className: 'btn' },
+  current: { open: 'fit.refresh.refreshOpen', openGeneric: 'fit.refresh.refreshOpenGeneric', className: 'btn btn-sm' },
+}
+
 // The explicit model action for one Job's evidence fit. Showing it sends nothing; only the confirmed Send does.
-export function FitRefresh({ jobId }: { jobId: string }) {
+export function FitRefresh({ jobId, variant = 'check' }: { jobId: string; variant?: FitRefreshVariant }) {
+  const copy = VARIANT[variant]
   const t = useT()
   const workspace = useWorkspace()
   const vm = workspace.data
@@ -25,8 +36,8 @@ export function FitRefresh({ jobId }: { jobId: string }) {
 
   return (
     <div className="model-action" data-job-id={jobId}>
-      <button type="button" className="btn btn-primary" disabled={!ready || refresh.isPending} onClick={() => setOpen(true)}>
-        {provider ? t('fit.refresh.open', { provider }) : t('fit.refresh.openGeneric')}
+      <button type="button" className={copy.className} disabled={!ready || refresh.isPending} onClick={() => setOpen(true)}>
+        {provider ? t(copy.open, { provider }) : t(copy.openGeneric)}
       </button>
       {ready ? <p className="disclosure">{t('fit.refresh.disclosure', { provider: provider ?? '', model })}</p> : null}
       {vm && !ready ? <p className="off-reason">{t('fit.refresh.off')}</p> : null}
@@ -62,10 +73,19 @@ function FitRefreshDialog({
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
+  // The dialog is unmounted on close, so the browser does not restore focus. The opener is read at first render,
+  // before the modal makes the page behind it inert, and focused again on unmount if it is still in the page.
+  const opener = useRef(document.activeElement)
   useEffect(() => {
     const dialog = ref.current
     if (dialog && !dialog.open) {
       dialog.showModal()
+    }
+    const restore = opener.current
+    return () => {
+      if (restore instanceof HTMLElement && restore.isConnected) {
+        restore.focus()
+      }
     }
   }, [])
 

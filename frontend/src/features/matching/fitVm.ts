@@ -54,7 +54,8 @@ export type FitStateVm = 'notRun' | 'current' | 'stale' | 'unable' | 'missingInp
 // A previous result is dated and kept apart from current rows. It is offered only for the same input revision.
 export interface PreviousVm {
   computedAt: string
-  rows: FitRowVm[]
+  must: FitRowVm[]
+  nice: FitRowVm[]
 }
 
 export interface FitVm {
@@ -93,8 +94,8 @@ function changedOf(code: string | undefined): FitVm['changed'] {
   return code === 'FIT_INPUTS_CHANGED' ? 'both' : undefined
 }
 
-// Rows follow the Job's requirement order inside each group, never the order the server sent.
-function rowsOf(mappings: FitMapping[], requirements: JobRequirement[]): Array<{ requirement: JobRequirement; mapping: FitMapping }> {
+// Pairs follow the Job's requirement order, never the order the server sent.
+function rowsOf(mappings: FitMapping[], requirements: JobRequirement[]): Pair[] {
   return requirements.flatMap((requirement) => {
     const mapping = mappings.find((item) => item.requirementId === requirement.id)
     return mapping ? [{ requirement, mapping }] : []
@@ -103,6 +104,16 @@ function rowsOf(mappings: FitMapping[], requirements: JobRequirement[]): Array<{
 
 function sameRevision(a: FitView['inputRevision'], b: FitView['inputRevision']): boolean {
   return a.jobRequirementsRevision === b.jobRequirementsRevision && a.confirmedEvidenceRevision === b.confirmedEvidenceRevision
+}
+
+type Pair = { requirement: JobRequirement; mapping: FitMapping }
+
+// Current and previous rows share this split. Pairs keep the Job's requirement order inside each group.
+function groupByPriority<T>(pairs: Pair[], toRow: (pair: Pair) => T): { must: T[]; nice: T[] } {
+  return {
+    must: pairs.filter((pair) => pair.requirement.priority === 'must_have').map(toRow),
+    nice: pairs.filter((pair) => pair.requirement.priority === 'nice_to_have').map(toRow),
+  }
 }
 
 export function toFitVm(
@@ -114,8 +125,8 @@ export function toFitVm(
   const refreshing = fit.refreshing
   // Only a settled current or unable result shows rows. A stale, refreshing or not-run view shows none.
   const showRows = !refreshing && (state === 'current' || state === 'unable')
-  const rows = rowsOf(showRows ? fit.mappings : [], requirements)
-  const rowOf = ({ requirement, mapping }: (typeof rows)[number]): FitRowVm => ({
+  const pairs = rowsOf(showRows ? fit.mappings : [], requirements)
+  const rowOf = ({ requirement, mapping }: Pair): FitRowVm => ({
     requirementId: requirement.id,
     text: requirement.text,
     support: mapping.support,
@@ -127,7 +138,7 @@ export function toFitVm(
     fit.previous && sameRevision(fit.previous.inputRevision, fit.inputRevision)
       ? {
           computedAt: fit.previous.computedAt,
-          rows: rowsOf(fit.previous.mappings, requirements).map(rowOf),
+          ...groupByPriority(rowsOf(fit.previous.mappings, requirements), rowOf),
         }
       : undefined
   return {
@@ -136,7 +147,6 @@ export function toFitVm(
     reasonId: reasonIdOf(fit.reasonCode),
     changed: state === 'stale' ? changedOf(fit.reasonCode) : undefined,
     previous,
-    must: rows.filter((row) => row.requirement.priority === 'must_have').map(rowOf),
-    nice: rows.filter((row) => row.requirement.priority === 'nice_to_have').map(rowOf),
+    ...groupByPriority(pairs, rowOf),
   }
 }

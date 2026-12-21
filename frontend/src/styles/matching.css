@@ -164,3 +164,8 @@
   .fit-row{grid-template-columns:1fr}
   .fit-support{justify-content:flex-start}
 }
+
+.fit-banner-action{margin-top:var(--s3)}
+.fit-refresh-current{display:flex;justify-content:flex-end}
+.fit-refresh-current .model-action{flex:1 1 auto;min-width:0}
+.fit-refresh-current .model-action .btn{justify-self:end}

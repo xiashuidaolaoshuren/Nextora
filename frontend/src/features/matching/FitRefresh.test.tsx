@@ -203,3 +203,30 @@ describe('FitRefresh conflicts', () => {
     expect(await screen.findByText('A newer check replaced this one. Its result is shown when it finishes.')).toBeInTheDocument()
   })
 })
+
+describe('FitRefresh focus', () => {
+  // A real modal dialog moves focus inside itself when it opens. The jsdom polyfill does not, so the test does it.
+  it('returns focus to the refresh button after Cancel and after Escape', async () => {
+    const api = installMockApi()
+    mount(api, ANTHROPIC)
+
+    const trigger = await screen.findByRole('button', { name: 'Check evidence fit with Anthropic' })
+    await waitFor(() => expect(trigger).toBeEnabled())
+
+    trigger.focus()
+    fireEvent.click(trigger)
+    const cancel = await screen.findByRole('button', { name: 'Cancel' })
+    cancel.focus()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(trigger)
+
+    trigger.focus()
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole('dialog')
+    screen.getByRole('button', { name: 'Cancel' }).focus()
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(trigger)
+  })
+})

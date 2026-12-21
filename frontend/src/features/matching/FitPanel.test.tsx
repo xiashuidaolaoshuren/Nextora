@@ -94,6 +94,7 @@ describe('FitPanel states', () => {
     expect(await screen.findByText('Refreshing evidence fit…')).toBeInTheDocument()
     const previous = screen.getByRole('region', { name: /Previous result/ })
     expect(within(previous).getByText('SQL')).toBeInTheDocument()
+    expect(within(previous).getByText('Must-have')).toBeInTheDocument()
     expect(screen.queryByText('Current')).toBeNull()
   })
 
@@ -128,5 +129,50 @@ describe('FitPanel citation navigation', () => {
 
     fireEvent.click(await screen.findByRole('link', { name: 'Built SQL reports' }))
     expect(await screen.findByText('Evidence detail opened')).toBeInTheDocument()
+  })
+})
+
+describe('FitPanel refresh control per state', () => {
+  const current: FitView = {
+    ...base,
+    state: 'current',
+    mappings: [{ requirementId: REQ_MUST, support: 'direct', evidenceIds: [EV_A] }],
+  }
+
+  it('offers a primary refresh inside the stale banner', async () => {
+    const api = installMockApi()
+    mount(api, { ...base, state: 'stale', reasonCode: 'FIT_EVIDENCE_CHANGED', mappings: [] })
+    const banner = (await screen.findByRole('note')) as HTMLElement
+    const button = await within(banner).findByRole('button', { name: 'Refresh evidence fit with Anthropic' })
+    expect(button).toHaveClass('btn-primary')
+  })
+
+  it('offers a plain retry inside the unable banner', async () => {
+    const api = installMockApi()
+    mount(api, { ...base, state: 'unable_to_assess', reasonCode: 'FIT_PROVIDER_FAILED', mappings: [] })
+    const banner = (await screen.findByText('Nothing could be assessed')).closest('.banner') as HTMLElement
+    const button = await within(banner).findByRole('button', { name: 'Retry evidence fit with Anthropic' })
+    expect(button).not.toHaveClass('btn-primary')
+  })
+
+  it('offers a small refresh when the result is current', async () => {
+    const api = installMockApi()
+    mount(api, current)
+    const button = await screen.findByRole('button', { name: 'Refresh evidence fit with Anthropic' })
+    expect(button).toHaveClass('btn-sm')
+  })
+
+  it('offers no refresh while inputs are missing or a refresh is running', async () => {
+    const api = installMockApi()
+    mount(api, { ...base, state: 'unable_to_assess', reasonCode: 'FIT_REQUIREMENTS_MISSING', mappings: [] })
+    await screen.findByText('Nothing to compare yet')
+    expect(screen.queryByRole('button', { name: /evidence fit with Anthropic/ })).toBeNull()
+  })
+
+  it('offers no refresh while a refresh is running', async () => {
+    const api = installMockApi()
+    mount(api, { ...current, refreshing: true })
+    await screen.findByText('Refreshing evidence fit…')
+    expect(screen.queryByRole('button', { name: /evidence fit with Anthropic/ })).toBeNull()
   })
 })

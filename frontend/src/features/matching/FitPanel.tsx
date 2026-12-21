@@ -71,6 +71,9 @@ export function FitPanel({ job, fit }: { job: Job; fit: FitView }) {
               <div className="od-fill">
                 <p className="banner-title">{t('fit.stale.title')}</p>
                 {reason ? <p className="small">{reason}</p> : null}
+                <div className="fit-banner-action">
+                  <FitRefresh jobId={job.id} variant="stale" />
+                </div>
               </div>
             </div>
           ) : null}
@@ -81,6 +84,11 @@ export function FitPanel({ job, fit }: { job: Job; fit: FitView }) {
                   {t(vm.state === 'unable' ? 'fit.unable.title' : 'fit.missing.title')}
                 </p>
                 {reason ? <p className="small">{reason}</p> : null}
+                {vm.state === 'unable' ? (
+                  <div className="fit-banner-action">
+                    <FitRefresh jobId={job.id} variant="retry" />
+                  </div>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -91,16 +99,13 @@ export function FitPanel({ job, fit }: { job: Job; fit: FitView }) {
               <h4 id={previousId} className="fit-group-title">
                 {t('fit.previous.title', { date: formatTimestamp(vm.previous.computedAt, intl.locale) })}
               </h4>
-              <ul className="fit-rows">
-                {vm.previous.rows.map((row) => (
-                  <FitRowItem key={row.requirementId} row={row} />
-                ))}
-              </ul>
+              <FitRows rows={vm.previous.must} title="job.requirements.mustHave" />
+              <FitRows rows={vm.previous.nice} title="job.requirements.niceToHave" />
             </section>
           ) : null}
-          {!vm.refreshing && vm.state !== 'missingInputs' ? (
-            <div className="fit-banner">
-              <FitRefresh jobId={job.id} />
+          {!vm.refreshing && vm.state === 'current' ? (
+            <div className="fit-banner fit-refresh-current">
+              <FitRefresh jobId={job.id} variant="current" />
             </div>
           ) : null}
         </div>

@@ -124,8 +124,22 @@ describe('toFitVm previous result', () => {
     expect(vm.must).toEqual([])
     expect(vm.previous).toEqual({
       computedAt: '2026-12-19T10:00:00Z',
-      rows: [{ requirementId: REQ_MUST, text: 'SQL', support: 'direct', citations: [{ evidenceId: EV_A, title: undefined }] }],
+      must: [{ requirementId: REQ_MUST, text: 'SQL', support: 'direct', citations: [{ evidenceId: EV_A, title: undefined }] }],
+      nice: [],
     })
+  })
+
+  it('groups previous rows by priority, Must-have before Nice-to-have', () => {
+    const mixed = {
+      ...previous,
+      mappings: [
+        { requirementId: REQ_NICE, support: 'none' as const, evidenceIds: [] },
+        { requirementId: REQ_MUST, support: 'direct' as const, evidenceIds: [EV_A] },
+      ],
+    }
+    const vm = toFitVm({ ...failed, previous: mixed }, requirements)
+    expect(vm.previous?.must.map((row) => row.text)).toEqual(['SQL'])
+    expect(vm.previous?.nice.map((row) => row.text)).toEqual(['Excel'])
   })
 
   it('drops a previous result whose input revision no longer matches', () => {
