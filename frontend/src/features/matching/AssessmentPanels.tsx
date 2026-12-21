@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type IntlShape, useIntl } from 'react-intl'
 import { formatDate } from '../common/dates'
 import { invalidateAssessments } from './assessmentQueries'
+import { FitPanel } from './FitPanel'
 import { InPlaceAnswer } from './InPlaceAnswer'
 import {
   type ConditionSummary,
@@ -101,7 +102,7 @@ export function AssessmentPanels({ job }: { job: Job }) {
           ))}
         </ul>
       </section>
-      <div data-mount="evidence-fit" />
+      <FitPanel job={job} fit={match.data.fit} />
     </>
   )
 }

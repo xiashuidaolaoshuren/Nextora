@@ -30,6 +30,7 @@ const matchBody = {
   rulesVersion: 'v1',
   assessedAt: '2026-11-20T08:00:00Z',
   assessmentDate: '2026-11-20',
+  fit: { state: 'not_run', refreshing: false, inputRevision: { jobRequirementsRevision: 0, confirmedEvidenceRevision: 0 }, refreshSequence: 0, mappings: [] },
   eligibility: [{ dimension: 'language', status: 'unknown', reasonCode: 'JOB_CONDITION_NOT_STATED' }],
   preferences: [{ dimension: 'district', status: 'unknown', reasonCode: 'PROFILE_PREFERENCE_MISSING' }],
 }

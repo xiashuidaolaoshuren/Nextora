@@ -39,7 +39,7 @@ function renderPage() {
   const api = installMockApi()
   api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job }))
   api.on('GET', `/jobs/${JOB_ID}/match`, () => ({
-    body: { jobId: JOB_ID, rulesVersion: 'v1', assessedAt: '2026-11-20T08:00:00Z', assessmentDate: '2026-11-20', eligibility: [], preferences: [] },
+    body: { jobId: JOB_ID, rulesVersion: 'v1', assessedAt: '2026-11-20T08:00:00Z', assessmentDate: '2026-11-20', fit: { state: 'not_run', refreshing: false, inputRevision: { jobRequirementsRevision: 0, confirmedEvidenceRevision: 0 }, refreshSequence: 0, mappings: [] }, eligibility: [], preferences: [] },
   }))
   api.on('GET', '/profile', () => ({
     body: { workPermission: null, hongKongPermanentResident: null, sponsorshipToStart: null, languages: [], graduationDates: [], fullTimeExperienceMonths: null },
