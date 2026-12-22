@@ -13,7 +13,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -56,6 +58,10 @@ public class LlmGateway {
 
     public List<LlmCallLog> callLog() {
         return actions.callLog(currentUser.userId());
+    }
+
+    public Map<UUID, FitActionMetadata> fitActionMetadata(Collection<UUID> actionIds) {
+        return actions.fitActionMetadata(currentUser.userId(), actionIds);
     }
 
     public TaskResult extractJob(TaskAction action, Supplier<TaskAdmission<ExtractionSource>> admit,

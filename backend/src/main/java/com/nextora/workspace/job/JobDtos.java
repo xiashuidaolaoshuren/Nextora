@@ -47,6 +47,8 @@ public final class JobDtos {
             String employmentType,
             String experienceLevel,
             Map<String, String> fieldOrigins,
+            List<JobReviewView> reviews,
+            List<String> legacyAmbiguousFields,
             long requirementsRevision,
             List<SanitizationNoticeView> sanitizations,
             List<LanguageRequirementView> languageRequirements,
@@ -58,6 +60,24 @@ public final class JobDtos {
             Instant updatedAt) {}
 
     public record SanitizationNoticeView(int start, int end, String reason) {}
+
+    public record SourceSpanView(int start, int end) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record JobReviewView(
+            String field,
+            String origin,
+            String reviewState,
+            String quoteStatus,
+            String quote,
+            SourceSpanView span,
+            String reasonCode,
+            UUID itemId,
+            Object proposal) {}
+
+    public record JobExtractionRequest(UUID actionId, String confirmationToken) {}
+
+    public record JobExtractionResult(UUID callId, String disposition, boolean replayed, Job job) {}
 
     public record LanguageRequirementView(
             UUID id, String language, String level, String quotedSentence, String origin) {}
@@ -97,5 +117,8 @@ public final class JobDtos {
             List<LanguageRequirementView> languageRequirements,
             List<WorkRightsRestrictionView> workRightsRestrictions,
             List<GraduationConditionView> graduationConditions,
-            List<ExperienceCapView> experienceCaps) {}
+            List<ExperienceCapView> experienceCaps,
+            List<JobReviewView> reviews,
+            long requirementsRevision,
+            boolean hasRequirements) {}
 }

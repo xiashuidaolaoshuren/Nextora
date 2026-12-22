@@ -134,7 +134,7 @@ These are not sub-projects but need attention along the way.
   - Hong Kong Traditional wording, not Taiwan wording (for example 軟件, not 軟體).
   - Whether Simplified is produced by conversion plus human review.
   - Human review of the right-to-work statements in each language.
-  - A Chinese glossary of the domain terms in `CONTEXT.md`.
+  - A Chinese glossary of the domain terms in `GLOSSARY.md`.
   - Whether model-written notes follow the interface language (planned: yes, quotes stay verbatim).
   - Whether to bring Simplified forward if non-local students prove to be the first segment (the research treats that as an unproven inference).
 

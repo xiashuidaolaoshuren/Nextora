@@ -66,12 +66,18 @@ public class JobRepository {
     }
 
     List<JobAssessmentSnapshot> listAssessmentSnapshots(UUID userId) {
-        record JobRow(JobSummary summary, String rawText) {}
+        record JobRow(JobSummary summary, String rawText, List<JobReviewView> reviews,
+                      long requirementsRevision, boolean hasRequirements) {}
         List<JobRow> rows = jdbc.sql(
                         """
                                 SELECT id, title, hiring_company, poster_name, poster_type, district, work_mode,
                                        salary_min_hkd_monthly, salary_max_hkd_monthly, deadline, employment_type,
-                                       experience_level, status, created_at, updated_at,
+                                       experience_level, status, created_at, updated_at, extraction_reviews,
+                                       requirements_revision,
+                                       EXISTS (
+                                           SELECT 1 FROM job_requirement r
+                                           WHERE r.user_id = job.user_id AND r.job_id = job.id
+                                       ) AS has_requirements,
                                        CASE WHEN EXISTS (
                                                 SELECT 1 FROM job_language_requirement c WHERE c.user_id = job.user_id AND c.job_id = job.id AND c.origin NOT IN ('manual', 'user_edited')
                                             ) OR EXISTS (
@@ -86,7 +92,9 @@ public class JobRepository {
                                 ORDER BY created_at DESC, id DESC
                                 """)
                 .param("u", userId)
-                .query((rs, rowNum) -> new JobRow(toSummary(rs), rs.getString("cond_raw_text")))
+                .query((rs, rowNum) -> new JobRow(toSummary(rs), rs.getString("cond_raw_text"),
+                        readReviews(rs.getString("extraction_reviews")), rs.getLong("requirements_revision"),
+                        rs.getBoolean("has_requirements")))
                 .list();
         if (rows.isEmpty()) {
             return List.of();
@@ -177,7 +185,10 @@ public class JobRepository {
                     langsByJob.getOrDefault(jid, List.of()),
                     wrByJob.getOrDefault(jid, List.of()),
                     gradByJob.getOrDefault(jid, List.of()),
-                    expByJob.getOrDefault(jid, List.of())));
+                    expByJob.getOrDefault(jid, List.of()),
+                    row.reviews(),
+                    row.requirementsRevision(),
+                    row.hasRequirements()));
         }
         return result;
     }
@@ -221,8 +232,9 @@ public class JobRepository {
                         """
                                 SELECT raw_text, source_url, sanitized_text, status, title, hiring_company, poster_name,
                                        poster_type, district, work_mode, salary_min_hkd_monthly, salary_max_hkd_monthly,
-                                       deadline, employment_type, experience_level, field_origins, requirements_revision,
-                                       created_at, updated_at
+                                       deadline, employment_type, experience_level, field_origins,
+                                       extraction_reviews, legacy_ambiguous_fields, extraction_action_id,
+                                       requirements_revision, created_at, updated_at
                                 FROM job WHERE user_id = :u AND id = :id
                                 """)
                 .param("u", userId)
@@ -230,6 +242,8 @@ public class JobRepository {
                 .query(
                         (rs, rowNum) -> {
                             Map<String, String> origins = readOrigins(rs.getString("field_origins"));
+                            List<JobReviewView> reviews = readReviews(rs.getString("extraction_reviews"));
+                            List<String> legacy = readLegacy(rs.getString("legacy_ambiguous_fields"));
                             return new Job(
                                     jobId,
                                     rs.getString("raw_text"),
@@ -248,6 +262,8 @@ public class JobRepository {
                                     rs.getString("employment_type"),
                                     rs.getString("experience_level"),
                                     origins,
+                                    reviews,
+                                    legacy,
                                     rs.getLong("requirements_revision"),
                                     loadSanitizations(userId, jobId),
                                     loadLanguageReqs(userId, jobId),
@@ -334,6 +350,8 @@ public class JobRepository {
             String employmentType,
             String experienceLevel,
             Map<String, String> fieldOrigins,
+            List<JobReviewView> reviews,
+            List<String> legacyAmbiguousFields,
             Long requirementsRevision) {
         var stmt = jdbc.sql(
                         """
@@ -341,6 +359,8 @@ public class JobRepository {
                                     poster_type = :pt, district = :dist, work_mode = :wm,
                                     salary_min_hkd_monthly = :smin, salary_max_hkd_monthly = :smax, deadline = :dl,
                                     employment_type = :et, experience_level = :xl, field_origins = CAST(:origins AS jsonb),
+                                    extraction_reviews = CAST(:reviews AS jsonb),
+                                    legacy_ambiguous_fields = CAST(:legacy AS jsonb),
                                     requirements_revision = :rev, updated_at = NOW()
                                 WHERE user_id = :u AND id = :id
                                 """)
@@ -358,8 +378,119 @@ public class JobRepository {
                 .param("et", employmentType)
                 .param("xl", experienceLevel)
                 .param("origins", writeOrigins(fieldOrigins))
+                .param("reviews", writeJson(reviews != null ? reviews : List.of()))
+                .param("legacy", writeJson(legacyAmbiguousFields != null ? legacyAmbiguousFields : List.of()))
                 .param("rev", requirementsRevision);
         return stmt.update();
+    }
+
+    void setExtractionAction(UUID userId, UUID jobId, UUID actionId) {
+        jdbc.sql("UPDATE job SET extraction_action_id = :a WHERE user_id = :u AND id = :id")
+                .param("u", userId).param("id", jobId).param("a", actionId).update();
+    }
+
+    boolean isExtractionAction(UUID userId, UUID jobId, UUID actionId) {
+        Long count = jdbc.sql("""
+                        SELECT COUNT(*) FROM job WHERE user_id = :u AND id = :id AND extraction_action_id = :a
+                        """).param("u", userId).param("id", jobId).param("a", actionId)
+                .query(Long.class).single();
+        return count != null && count > 0;
+    }
+
+    boolean markExtractionNeedsReview(UUID userId, UUID jobId, UUID actionId) {
+        return jdbc.sql("""
+                        UPDATE job SET status = 'needs_review', updated_at = NOW()
+                        WHERE user_id = :u AND id = :id AND extraction_action_id = :a
+                        """).param("u", userId).param("id", jobId).param("a", actionId).update() > 0;
+    }
+
+    boolean writeExtraction(UUID userId, UUID jobId, UUID actionId, JobExtractionMerge.Result result) {
+        JobFields f = result.fields();
+        int updated = jdbc.sql("""
+                        UPDATE job SET title=:title, hiring_company=:hc, poster_name=:pn, poster_type=:pt,
+                            district=:dist, work_mode=:wm, salary_min_hkd_monthly=:smin, salary_max_hkd_monthly=:smax,
+                            deadline=:dl, employment_type=:et, experience_level=:xl,
+                            field_origins=CAST(:origins AS jsonb), extraction_reviews=CAST(:reviews AS jsonb),
+                            legacy_ambiguous_fields=CAST(:legacy AS jsonb), requirements_revision=:rev,
+                            status=:status, updated_at=NOW()
+                        WHERE user_id=:u AND id=:id AND extraction_action_id=:action
+                        """)
+                .param("u", userId).param("id", jobId).param("action", actionId)
+                .param("title", f.title()).param("hc", f.hiringCompany()).param("pn", f.posterName())
+                .param("pt", f.posterType()).param("dist", f.district()).param("wm", f.workMode())
+                .param("smin", f.salaryMinHkdMonthly()).param("smax", f.salaryMaxHkdMonthly())
+                .param("dl", parseDate(f.deadline())).param("et", f.employmentType()).param("xl", f.experienceLevel())
+                .param("origins", writeOrigins(result.origins()))
+                .param("reviews", writeJson(result.reviews()))
+                .param("legacy", writeJson(result.legacy()))
+                .param("rev", result.requirementsRevision()).param("status", result.status())
+                .update();
+        if (updated == 0) return false;
+
+        jdbc.sql("DELETE FROM job_language_requirement WHERE user_id=:u AND job_id=:id")
+                .param("u", userId).param("id", jobId).update();
+        for (int i = 0; i < result.languageRequirements().size(); i++) {
+            var r = result.languageRequirements().get(i);
+            jdbc.sql("""
+                            INSERT INTO job_language_requirement
+                                (user_id, job_id, id, position, language, level, quoted_sentence, origin)
+                            VALUES (:u,:j,:id,:p,:lang,:lvl,:q,:o)
+                            """).param("u", userId).param("j", jobId).param("id", r.id()).param("p", i)
+                    .param("lang", r.language()).param("lvl", r.level()).param("q", r.quotedSentence())
+                    .param("o", r.origin()).update();
+        }
+        jdbc.sql("DELETE FROM job_work_rights_restriction WHERE user_id=:u AND job_id=:id")
+                .param("u", userId).param("id", jobId).update();
+        for (int i = 0; i < result.workRightsRestrictions().size(); i++) {
+            var r = result.workRightsRestrictions().get(i);
+            jdbc.sql("""
+                            INSERT INTO job_work_rights_restriction
+                                (user_id, job_id, id, position, kind, timing, quoted_sentence, origin)
+                            VALUES (:u,:j,:id,:p,:kind,:timing,:q,:o)
+                            """).param("u", userId).param("j", jobId).param("id", r.id()).param("p", i)
+                    .param("kind", r.kind()).param("timing", r.timing()).param("q", r.quotedSentence())
+                    .param("o", r.origin()).update();
+        }
+        jdbc.sql("DELETE FROM job_graduation_condition WHERE user_id=:u AND job_id=:id")
+                .param("u", userId).param("id", jobId).update();
+        for (int i = 0; i < result.graduationConditions().size(); i++) {
+            var r = result.graduationConditions().get(i);
+            jdbc.sql("""
+                            INSERT INTO job_graduation_condition
+                                (user_id, job_id, id, position, accepts_expected, window_kind, relative_months,
+                                 cohort_year, date_from, date_to, degree_level, reference_date, reference_event,
+                                 quoted_sentence, origin)
+                            VALUES (:u,:j,:id,:p,:ae,:wk,:rm,:cy,:df,:dt,:dl,:rd,:re,:q,:o)
+                            """).param("u", userId).param("j", jobId).param("id", r.id()).param("p", i)
+                    .param("ae", r.acceptsExpected()).param("wk", r.windowKind()).param("rm", r.relativeMonths())
+                    .param("cy", r.cohortYear()).param("df", parseDate(r.dateFrom())).param("dt", parseDate(r.dateTo()))
+                    .param("dl", r.degreeLevel()).param("rd", parseDate(r.referenceDate()))
+                    .param("re", r.referenceEvent()).param("q", r.quotedSentence()).param("o", r.origin()).update();
+        }
+        jdbc.sql("DELETE FROM job_experience_cap WHERE user_id=:u AND job_id=:id")
+                .param("u", userId).param("id", jobId).update();
+        for (int i = 0; i < result.experienceCaps().size(); i++) {
+            var r = result.experienceCaps().get(i);
+            jdbc.sql("""
+                            INSERT INTO job_experience_cap
+                                (user_id, job_id, id, position, max_months, scope, quoted_sentence, origin)
+                            VALUES (:u,:j,:id,:p,:mm,:scope,:q,:o)
+                            """).param("u", userId).param("j", jobId).param("id", r.id()).param("p", i)
+                    .param("mm", r.maxMonths()).param("scope", r.scope()).param("q", r.quotedSentence())
+                    .param("o", r.origin()).update();
+        }
+        jdbc.sql("DELETE FROM job_requirement WHERE user_id=:u AND job_id=:id")
+                .param("u", userId).param("id", jobId).update();
+        for (int i = 0; i < result.requirements().size(); i++) {
+            var r = result.requirements().get(i);
+            jdbc.sql("""
+                            INSERT INTO job_requirement
+                                (user_id, job_id, id, position, text, priority, origin)
+                            VALUES (:u,:j,:id,:p,:text,:pri,:o)
+                            """).param("u", userId).param("j", jobId).param("id", r.id()).param("p", i)
+                    .param("text", r.text()).param("pri", r.priority()).param("o", r.origin()).update();
+        }
+        return true;
     }
 
     void deleteRequirements(UUID userId, UUID jobId) {
@@ -384,10 +515,10 @@ public class JobRepository {
                 .update();
     }
 
-    void updateRequirement(UUID userId, UUID id, String text, String priority, int position) {
+    void updateRequirement(UUID userId, UUID id, String text, String priority, int position, String origin) {
         jdbc.sql(
                         """
-                                UPDATE job_requirement SET text = :text, priority = :pri, position = :pos
+                                UPDATE job_requirement SET text = :text, priority = :pri, position = :pos, origin = :origin
                                 WHERE user_id = :u AND id = :id
                                 """)
                 .param("u", userId)
@@ -395,6 +526,7 @@ public class JobRepository {
                 .param("text", text)
                 .param("pri", priority)
                 .param("pos", position)
+                .param("origin", origin)
                 .update();
     }
 
@@ -698,10 +830,32 @@ public class JobRepository {
     }
 
     private String writeOrigins(Map<String, String> origins) {
+        return writeJson(origins != null ? origins : Map.of());
+    }
+
+    private String writeJson(Object value) {
         try {
-            return objectMapper.writeValueAsString(origins != null ? origins : Map.of());
+            return objectMapper.writeValueAsString(value);
         } catch (JacksonException e) {
-            return "{}";
+            throw new IllegalStateException("Cannot serialize Job metadata");
+        }
+    }
+
+    private List<JobReviewView> readReviews(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<JobReviewView>>() {});
+        } catch (JacksonException e) {
+            throw new IllegalStateException("Cannot read Job review metadata");
+        }
+    }
+
+    private List<String> readLegacy(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<String>>() {});
+        } catch (JacksonException e) {
+            throw new IllegalStateException("Cannot read Job legacy provenance");
         }
     }
 

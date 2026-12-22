@@ -19,7 +19,7 @@ type FieldKey =
   | 'employmentType'
   | 'experienceLevel'
 
-const LABEL_IDS = {
+export const LABEL_IDS = {
   title: 'job.field.title',
   hiringCompany: 'job.field.hiringCompany',
   posterName: 'job.field.posterName',
@@ -109,11 +109,18 @@ function patchFor(key: FieldKey, draft: Draft): FieldPatch {
   return { [key]: trimmed === '' ? null : trimmed }
 }
 
+function originMessage(origin: string): MessageId {
+  if (origin === 'extracted') {
+    return 'job.origin.extracted'
+  }
+  return origin === 'user_edited' ? 'job.origin.userEdited' : 'job.origin.manual'
+}
+
 function problemOf(error: unknown): ProblemBody | null {
   return typeof error === 'object' && error !== null ? (error as ProblemBody) : null
 }
 
-export function FieldList({ job }: { job: Job }) {
+export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (field: string) => void }) {
   const t = useT()
   const save = useJobPatch(job.id)
   const [editing, setEditing] = useState<FieldKey | null>(null)
@@ -290,11 +297,35 @@ export function FieldList({ job }: { job: Job }) {
       <div className="field-list">
         {keys.map((key) => {
           const label = t(LABEL_IDS[key])
+          const origin = job.fieldOrigins?.[key] ?? null
+          const review = (job.reviews ?? []).find((r) => r.field === key) ?? null
+          const verified = review?.quoteStatus === 'verified' && review.span != null
+          const needsReview = review?.reviewState === 'needs_review'
           return (
             <div className="field-row" id={`field-${key}`} key={key}>
               <div className="f-label">{label}</div>
-              <div className="f-value">{editing === key ? renderEditor(key) : renderValue(key)}</div>
+              <div className="f-value">
+                {editing === key ? renderEditor(key) : renderValue(key)}
+                {review && !verified && editing !== key ? (
+                  <div className="quote-block unverified">
+                    {review.quote ? <span>{t('job.review.quoted', { quote: review.quote })}</span> : null}
+                    <span className="q-cta">{t('job.review.unverified')}</span>
+                  </div>
+                ) : null}
+              </div>
               <div className="f-meta">
+                {origin ? <span className="tag tag-origin">{t(originMessage(origin))}</span> : null}
+                {needsReview ? <span className="tag tag-review">{t('job.review.needsReview')}</span> : null}
+                {verified ? (
+                  <button
+                    type="button"
+                    className="quote-btn"
+                    aria-label={t('job.review.showQuote', { field: label })}
+                    onClick={() => onShowSource?.(key)}
+                  >
+                    {t('job.review.quote')}
+                  </button>
+                ) : null}
                 {editing === key ? null : (
                   <button
                     type="button"

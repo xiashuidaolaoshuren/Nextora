@@ -48,6 +48,9 @@ class MatchApiTest {
     @Autowired
     MutableClock mutableClock;
 
+    @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
     private RestClient client() {
         return RestClient.builder().baseUrl("http://localhost:" + port).build();
     }
@@ -337,6 +340,82 @@ class MatchApiTest {
         assertThat(listed.get("eligibilitySummary").get("unknownCount").asInt()).isEqualTo(unknowns);
         assertThat(listed.get("eligibilitySummary").get("assessmentDate").asString())
                 .isEqualTo(detail.get("assessmentDate").asString());
+    }
+
+    @Test
+    void reviewOnlyExtractedConditionYieldsUnknownInDetailAndListSummaries() throws Exception {
+        String created = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"rawText\":\"Recent graduates welcome.\"}")
+                .retrieve().toEntity(String.class).getBody();
+        UUID jobId = UUID.fromString(objectMapper.readTree(created).get("job").get("id").asString());
+        jdbc.sql("""
+                        UPDATE job SET extraction_reviews=CAST(:r AS jsonb) WHERE id=:id
+                        """).param("r", "[{\"field\":\"graduationConditions\",\"origin\":\"extracted\","
+                        + "\"reviewState\":\"needs_review\",\"quoteStatus\":\"verified\","
+                        + "\"quote\":\"Recent graduates welcome.\",\"reasonCode\":\"QUOTE_MISMATCHES_CONDITION\","
+                        + "\"itemId\":\"33333333-3333-4333-8333-333333333333\","
+                        + "\"proposal\":{\"kind\":\"graduation\",\"text\":\"Recent graduates\"}}]")
+                .param("id", jobId).update();
+        JsonNode match = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(match.get("eligibility")).hasSize(4);
+        JsonNode graduation = findEligibility(match, "graduation");
+        assertThat(graduation.get("status").asString()).isEqualTo("unknown");
+        assertThat(graduation.get("reasonCode").asString()).isEqualTo("QUOTE_MISMATCHES_CONDITION");
+        assertThat(graduation.get("conditionId").asString()).isEqualTo("33333333-3333-4333-8333-333333333333");
+        JsonNode list = objectMapper.readTree(client().get().uri("/api/v1/jobs").retrieve().toEntity(String.class).getBody());
+        JsonNode entry = null;
+        for (JsonNode item : list) if (jobId.toString().equals(item.get("id").asString())) entry = item;
+        assertThat(entry.get("eligibilitySummary").get("unknownCount").asInt()).isEqualTo(4);
+    }
+
+    @Test
+    void fitReportsInitialReadinessWithoutAModel() throws Exception {
+        String noRequirements = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"fields\":{\"title\":\"No requirements\"}}")
+                .retrieve().toEntity(String.class).getBody();
+        UUID noReqId = UUID.fromString(objectMapper.readTree(noRequirements).get("job").get("id").asString());
+        JsonNode missingReq = fit(client().get().uri("/api/v1/jobs/" + noReqId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(missingReq.get("state").asString()).isEqualTo("unable_to_assess");
+        assertThat(missingReq.get("reasonCode").asString()).isEqualTo("FIT_REQUIREMENTS_MISSING");
+        assertThat(missingReq.get("refreshing").asBoolean()).isFalse();
+        assertThat(missingReq.get("refreshSequence").asLong()).isZero();
+        assertThat(missingReq.get("mappings")).isEmpty();
+        assertThat(missingReq.get("inputRevision").get("jobRequirementsRevision").asLong()).isEqualTo(1);
+        assertThat(missingReq.get("inputRevision").get("confirmedEvidenceRevision").asLong()).isZero();
+
+        String withRequirements = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"fields":{"title":"Needs evidence"},"requirements":[
+                          {"text":"SQL","priority":"must_have"},{"text":"Python","priority":"nice_to_have"}
+                        ]}
+                        """)
+                .retrieve().toEntity(String.class).getBody();
+        UUID jobId = UUID.fromString(objectMapper.readTree(withRequirements).get("job").get("id").asString());
+        JsonNode missingEvidence = fit(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(missingEvidence.get("state").asString()).isEqualTo("unable_to_assess");
+        assertThat(missingEvidence.get("reasonCode").asString()).isEqualTo("FIT_EVIDENCE_MISSING");
+        assertThat(missingEvidence.get("mappings")).isEmpty();
+
+        client().post().uri("/api/v1/evidence").contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"kind":"skill","title":"SQL","description":"Built relational queries",
+                         "organization":null,"startDate":null,"endDate":null}
+                        """).retrieve().toBodilessEntity();
+        JsonNode ready = fit(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(ready.get("state").asString()).isEqualTo("not_run");
+        assertThat(ready.has("reasonCode")).isFalse();
+        assertThat(ready.get("refreshing").asBoolean()).isFalse();
+        assertThat(ready.get("refreshSequence").asLong()).isZero();
+        assertThat(ready.get("mappings")).isEmpty();
+        assertThat(ready.get("inputRevision").get("confirmedEvidenceRevision").asLong()).isEqualTo(1);
+    }
+
+    private JsonNode fit(String match) throws Exception {
+        return objectMapper.readTree(match).get("fit");
     }
 
     private static JsonNode findEligibility(JsonNode match, String dimension) {

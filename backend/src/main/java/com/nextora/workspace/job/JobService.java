@@ -104,32 +104,59 @@ public class JobService {
                             ? mergePatchScalars(currentFields, request.fields().value())
                             : currentFields;
             Map<String, String> origins = new LinkedHashMap<>(current.fieldOrigins());
+            Map<String, String> previousOrigins = current.fieldOrigins();
             if (request.fields().isDefined() && request.fields().value() != null) {
-                applyFieldOriginsPatch(request.fields().value(), origins);
+                applyFieldOriginsPatch(request.fields().value(), origins, previousOrigins);
+            }
+            List<JobReviewView> reviews = new ArrayList<>(current.reviews());
+            List<String> legacy = new ArrayList<>(current.legacyAmbiguousFields());
+            if (request.fields().isDefined() && request.fields().value() != null) {
+                PatchJobFields p = request.fields().value();
+                removeReview(reviews, legacy, "title", p.title());
+                removeReview(reviews, legacy, "hiringCompany", p.hiringCompany());
+                removeReview(reviews, legacy, "posterName", p.posterName());
+                removeReview(reviews, legacy, "posterType", p.posterType());
+                removeReview(reviews, legacy, "district", p.district());
+                removeReview(reviews, legacy, "workMode", p.workMode());
+                removeReview(reviews, legacy, "salaryMinHkdMonthly", p.salaryMinHkdMonthly());
+                removeReview(reviews, legacy, "salaryMaxHkdMonthly", p.salaryMaxHkdMonthly());
+                removeReview(reviews, legacy, "deadline", p.deadline());
+                removeReview(reviews, legacy, "employmentType", p.employmentType());
+                removeReview(reviews, legacy, "experienceLevel", p.experienceLevel());
             }
             long revision = current.requirementsRevision();
             if (request.requirements().isDefined()) {
+                origins.put("requirements", editedOrigin(previousOrigins.get("requirements")));
+                removeReview(reviews, legacy, "requirements");
                 revision = applyRequirementsPatch(userId, jobId, request.requirements(), revision);
             }
             if (request.languageRequirements().isDefined()) {
+                origins.put("languageRequirements", editedOrigin(previousOrigins.get("languageRequirements")));
+                removeReview(reviews, legacy, "languageRequirements");
                 repository.deleteLanguageRequirements(userId, jobId);
                 if (request.languageRequirements().value() != null) {
                     repository.insertLanguageBatch(userId, jobId, request.languageRequirements().value());
                 }
             }
             if (request.workRightsRestrictions().isDefined()) {
+                origins.put("workRightsRestrictions", editedOrigin(previousOrigins.get("workRightsRestrictions")));
+                removeReview(reviews, legacy, "workRightsRestrictions");
                 repository.deleteWorkRightsRestrictions(userId, jobId);
                 if (request.workRightsRestrictions().value() != null) {
                     repository.insertWorkRightsBatch(userId, jobId, request.workRightsRestrictions().value());
                 }
             }
             if (request.graduationConditions().isDefined()) {
+                origins.put("graduationConditions", editedOrigin(previousOrigins.get("graduationConditions")));
+                removeReview(reviews, legacy, "graduationConditions");
                 repository.deleteGraduationConditions(userId, jobId);
                 if (request.graduationConditions().value() != null) {
                     repository.insertGraduationBatch(userId, jobId, request.graduationConditions().value());
                 }
             }
             if (request.experienceCaps().isDefined()) {
+                origins.put("experienceCaps", editedOrigin(previousOrigins.get("experienceCaps")));
+                removeReview(reviews, legacy, "experienceCaps");
                 repository.deleteExperienceCaps(userId, jobId);
                 if (request.experienceCaps().value() != null) {
                     repository.insertExperienceCapBatch(userId, jobId, request.experienceCaps().value());
@@ -150,6 +177,8 @@ public class JobService {
                     merged.employmentType(),
                     merged.experienceLevel(),
                     origins,
+                    reviews,
+                    legacy,
                     revision);
             if (updated == 0) {
                 throw new ResourceNotFoundException();
@@ -171,7 +200,7 @@ public class JobService {
         }
         if (items == null) {
             repository.deleteRequirements(userId, jobId);
-            return revision + 1;
+            return existing.isEmpty() ? revision : revision + 1;
         }
         boolean changed = false;
         List<UUID> keep = new ArrayList<>();
@@ -182,10 +211,12 @@ public class JobService {
                     throw new ResourceNotFoundException();
                 }
                 JobRequirementView old = byId.get(item.id());
-                if (!old.text().equals(item.text()) || !old.priority().equals(item.priority())) {
+                boolean rowChanged = !old.text().equals(item.text()) || !old.priority().equals(item.priority());
+                if (!old.text().equals(item.text())) {
                     changed = true;
                 }
-                repository.updateRequirement(userId, item.id(), item.text(), item.priority(), pos++);
+                repository.updateRequirement(userId, item.id(), item.text(), item.priority(), pos++,
+                        rowChanged ? "user_edited" : old.origin());
                 keep.add(item.id());
             } else {
                 UUID newId = UUID.randomUUID();
@@ -250,29 +281,41 @@ public class JobService {
         return opt.value();
     }
 
-    private static void applyFieldOriginsPatch(PatchJobFields p, Map<String, String> origins) {
-        applyOrigin("title", p.title(), origins);
-        applyOrigin("hiringCompany", p.hiringCompany(), origins);
-        applyOrigin("posterName", p.posterName(), origins);
-        applyOrigin("posterType", p.posterType(), origins);
-        applyOrigin("district", p.district(), origins);
-        applyOrigin("workMode", p.workMode(), origins);
-        applyOrigin("salaryMinHkdMonthly", p.salaryMinHkdMonthly(), origins);
-        applyOrigin("salaryMaxHkdMonthly", p.salaryMaxHkdMonthly(), origins);
-        applyOrigin("deadline", p.deadline(), origins);
-        applyOrigin("employmentType", p.employmentType(), origins);
-        applyOrigin("experienceLevel", p.experienceLevel(), origins);
+    private static void applyFieldOriginsPatch(
+            PatchJobFields p, Map<String, String> origins, Map<String, String> previousOrigins) {
+        applyOrigin("title", p.title(), origins, previousOrigins);
+        applyOrigin("hiringCompany", p.hiringCompany(), origins, previousOrigins);
+        applyOrigin("posterName", p.posterName(), origins, previousOrigins);
+        applyOrigin("posterType", p.posterType(), origins, previousOrigins);
+        applyOrigin("district", p.district(), origins, previousOrigins);
+        applyOrigin("workMode", p.workMode(), origins, previousOrigins);
+        applyOrigin("salaryMinHkdMonthly", p.salaryMinHkdMonthly(), origins, previousOrigins);
+        applyOrigin("salaryMaxHkdMonthly", p.salaryMaxHkdMonthly(), origins, previousOrigins);
+        applyOrigin("deadline", p.deadline(), origins, previousOrigins);
+        applyOrigin("employmentType", p.employmentType(), origins, previousOrigins);
+        applyOrigin("experienceLevel", p.experienceLevel(), origins, previousOrigins);
     }
 
-    private static <T> void applyOrigin(String key, JsonOptional<T> opt, Map<String, String> origins) {
-        if (!opt.isDefined()) {
-            return;
-        }
-        if (opt.value() == null) {
-            origins.remove(key);
-        } else {
-            origins.put(key, "manual");
-        }
+    private static <T> void applyOrigin(
+            String key, JsonOptional<T> opt, Map<String, String> origins, Map<String, String> previousOrigins) {
+        if (!opt.isDefined()) return;
+        origins.put(key, editedOrigin(previousOrigins.get(key)));
+    }
+
+    private static String editedOrigin(String previous) {
+        return "extracted".equals(previous) ? "user_edited" : "manual";
+    }
+
+    private static void removeReview(
+            List<JobReviewView> reviews, List<String> legacy, String key, JsonOptional<?> supplied) {
+        if (!supplied.isDefined()) return;
+        reviews.removeIf(review -> key.equals(review.field()));
+        legacy.remove(key);
+    }
+
+    private static void removeReview(List<JobReviewView> reviews, List<String> legacy, String key) {
+        reviews.removeIf(review -> key.equals(review.field()));
+        legacy.remove(key);
     }
 
     private static Map<String, String> originsFromFields(JobFields fields) {

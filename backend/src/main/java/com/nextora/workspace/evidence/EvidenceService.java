@@ -50,6 +50,14 @@ public class EvidenceService {
         repository.deleteUnconfirmed(owner, cvVersionId);
     }
 
+    public record ConfirmedPresence(long revision, boolean present) {}
+
+    public ConfirmedPresence confirmedPresence() {
+        UUID owner = currentUser.userId();
+        return gate.inOwnerTransaction(() -> new ConfirmedPresence(
+                repository.confirmedRevision(owner), repository.hasConfirmed(owner)));
+    }
+
     public ConfirmedSnapshot confirmedSnapshot() {
         UUID owner = currentUser.userId();
         return gate.inOwnerTransaction(() -> new ConfirmedSnapshot(

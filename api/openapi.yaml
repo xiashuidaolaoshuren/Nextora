@@ -152,6 +152,54 @@ paths:
                 $ref: '#/components/schemas/Problem'
         default:
           $ref: '#/components/responses/Problem'
+  /jobs/{id}/extraction:
+    post:
+      operationId: extractJob
+      description: Explicit provider action. Sends stored sanitized Job text only, verifies exact original quotes, merges without overwriting Candidate-owned fields or lists, and publishes atomically while the action and workspace remain current.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobExtractionRequest'
+      responses:
+        '200':
+          description: Terminal or replayed action disposition with the current owned Job when still available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobExtractionResult'
+        '400':
+          description: Invalid strict request shape
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Missing or foreign Job
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Confirmation, action replay or Job text unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Active model provider unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /jobs/{id}/match:
     get:
       operationId: getJobMatch
@@ -169,6 +217,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MatchView'
+        default:
+          $ref: '#/components/responses/Problem'
+  /jobs/{id}/match/evidence-fit:
+    post:
+      operationId: refreshEvidenceFit
+      description: Explicit provider action. Sends only saved Job Requirements and Confirmed Evidence claims, validates cited Evidence IDs, and publishes only while inputs and the latest admitted refresh remain current. No automatic refresh on reads or edits.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvidenceFitRefreshRequest'
+      responses:
+        '200':
+          description: Terminal or replayed action disposition with the current owner-scoped fit view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceFitRefreshResult'
+        '400':
+          description: Invalid strict request shape
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Missing or foreign Job
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Confirmation, action replay, incomplete inputs, changed inputs or superseded refresh
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Active model provider unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         default:
           $ref: '#/components/responses/Problem'
   /applications:
@@ -840,6 +938,14 @@ components:
               type: object
               additionalProperties:
                 type: string
+            reviews:
+              type: array
+              items:
+                $ref: '#/components/schemas/JobReview'
+            legacyAmbiguousFields:
+              type: array
+              items:
+                type: string
             requirementsRevision:
               type: integer
               format: int64
@@ -880,6 +986,74 @@ components:
           type: integer
         reason:
           type: string
+    SourceSpan:
+      type: object
+      additionalProperties: false
+      required: [start, end]
+      properties:
+        start:
+          type: integer
+          minimum: 0
+        end:
+          type: integer
+          minimum: 0
+    JobReview:
+      type: object
+      required: [field, origin, reviewState, quoteStatus]
+      properties:
+        field:
+          type: string
+        origin:
+          type: string
+          enum: [manual, user_edited, extracted]
+        reviewState:
+          type: string
+          enum: [accepted, needs_review]
+        quoteStatus:
+          type: string
+          enum: [verified, unverified, none]
+        quote:
+          type: string
+          nullable: true
+        span:
+          allOf:
+            - $ref: '#/components/schemas/SourceSpan'
+          nullable: true
+        reasonCode:
+          type: string
+          nullable: true
+        itemId:
+          type: string
+          format: uuid
+          nullable: true
+        proposal: {}
+    JobExtractionRequest:
+      type: object
+      additionalProperties: false
+      required: [actionId, confirmationToken]
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        confirmationToken:
+          type: string
+    JobExtractionResult:
+      type: object
+      required: [disposition, replayed]
+      properties:
+        callId:
+          type: string
+          format: uuid
+          nullable: true
+        disposition:
+          type: string
+          enum: [completed, discarded, failed, interrupted]
+        replayed:
+          type: boolean
+        job:
+          allOf:
+            - $ref: '#/components/schemas/Job'
+          nullable: true
     LanguageRequirement:
       type: object
       required:
@@ -1181,9 +1355,12 @@ components:
         - type: object
           required:
             - eligibilitySummary
+            - fitSummary
           properties:
             eligibilitySummary:
               $ref: '#/components/schemas/EligibilitySummary'
+            fitSummary:
+              $ref: '#/components/schemas/FitSummary'
     MatchView:
       type: object
       required:
@@ -1193,6 +1370,7 @@ components:
         - assessmentDate
         - eligibility
         - preferences
+        - fit
       properties:
         jobId:
           type: string
@@ -1214,6 +1392,116 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PreferenceComparison'
+        fit:
+          $ref: '#/components/schemas/FitView'
+    FitSummary:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [not_run, current, stale, unable_to_assess]
+    FitInputRevision:
+      type: object
+      additionalProperties: false
+      required: [jobRequirementsRevision, confirmedEvidenceRevision]
+      properties:
+        jobRequirementsRevision:
+          type: integer
+          format: int64
+        confirmedEvidenceRevision:
+          type: integer
+          format: int64
+    FitMapping:
+      type: object
+      additionalProperties: false
+      required: [requirementId, support, evidenceIds]
+      properties:
+        requirementId:
+          type: string
+          format: uuid
+        support:
+          type: string
+          enum: [direct, transferable, none, unable_to_assess]
+        evidenceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        note:
+          type: string
+        reasonCode:
+          type: string
+    FitView:
+      type: object
+      additionalProperties: false
+      required: [state, refreshing, inputRevision, refreshSequence, mappings]
+      properties:
+        state:
+          type: string
+          enum: [not_run, current, stale, unable_to_assess]
+        reasonCode:
+          type: string
+        refreshing:
+          type: boolean
+        inputRevision:
+          $ref: '#/components/schemas/FitInputRevision'
+        refreshSequence:
+          type: integer
+          format: int64
+        computedAt:
+          type: string
+          format: date-time
+        mappings:
+          type: array
+          items:
+            $ref: '#/components/schemas/FitMapping'
+        previous:
+          $ref: '#/components/schemas/FitPrevious'
+    FitPrevious:
+      type: object
+      additionalProperties: false
+      required: [computedAt, inputRevision, refreshSequence, mappings]
+      properties:
+        computedAt:
+          type: string
+          format: date-time
+        inputRevision:
+          $ref: '#/components/schemas/FitInputRevision'
+        refreshSequence:
+          type: integer
+          format: int64
+        mappings:
+          type: array
+          items:
+            $ref: '#/components/schemas/FitMapping'
+    EvidenceFitRefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [actionId, confirmationToken]
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        confirmationToken:
+          type: string
+          minLength: 1
+    EvidenceFitRefreshResult:
+      type: object
+      additionalProperties: false
+      required: [disposition, replayed, fit]
+      properties:
+        callId:
+          type: string
+          format: uuid
+        disposition:
+          type: string
+          enum: [completed, discarded, failed, interrupted]
+        replayed:
+          type: boolean
+        fit:
+          $ref: '#/components/schemas/FitView'
     EligibilityCheck:
       type: object
       required:

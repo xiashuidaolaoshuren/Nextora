@@ -413,3 +413,18 @@ dialog.dlg::backdrop {
     max-width: none;
   }
 }
+
+/* Ported from the approved prototype: origin and review tags, quote links, and the highlighted original span. */
+.tag-origin{background:#fff;border:1px solid var(--border);color:var(--ink-muted);font-weight:500}
+.tag-review{background:#fff;border:1px solid var(--ink);color:var(--ink)}
+.review-note{font-size:var(--fs-xs);color:var(--stale-ink)}
+.quote-btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:#fff;border-radius:999px;padding:1px 9px 1px 7px;font-size:var(--fs-xs);font-weight:600;cursor:pointer;color:var(--ink)}
+.quote-btn:hover{border-color:var(--hl-edge);background:#FFF9E0}
+.quote-block{display:block;width:100%;text-align:left;background:#FBF9F6;border:1px solid var(--border);border-radius:var(--r-md);padding:8px 12px;font-size:var(--fs-sm);line-height:1.5}
+.quote-block.unverified{border-style:dashed;background:#fff}
+.quote-block .q-cta{display:flex;align-items:center;gap:4px;font-size:var(--fs-xs);color:var(--ink-muted);margin-top:4px;font-weight:600}
+mark.quote{background:transparent;color:inherit;border-bottom:1.5px dotted #B3ABA0;border-radius:3px;transition:background-color var(--dur) var(--ease-out)}
+mark.quote.is-hl{background:var(--hl);border-bottom:2px solid var(--hl-edge);box-shadow:0 0 0 3px var(--hl)}
+/* Ported from the approved prototype: the model action stacks its button above its disclosure. */
+.model-action{display:grid;gap:4px;justify-items:start}
+.model-action .btn .od-icon{--od-icon-size:15px}

@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -41,7 +42,55 @@ public final class FakeProviderApplication {
             ]}
             """;
 
+    // Synthetic extraction in the extract_job schema, quoting the synthetic mixed-language ad in the Slice 4 browser run.
+    // The employment-type quote is deliberately not in the ad, so it must stay review-only with no highlight.
+    static final String EXTRACTION = """
+            {"title":{"value":"Junior Data Analyst","quote":"Junior Data Analyst"},
+             "hiringCompany":{"value":"Kai Tak Analytics Ltd","quote":"Kai Tak Analytics Ltd"},
+             "posterName":null,"posterType":null,"district":null,"workMode":null,
+             "salaryMinHkdMonthly":null,"salaryMaxHkdMonthly":null,
+             "deadline":{"value":"2026-12-31","quote":"Apply by 2026-12-31"},
+             "employmentType":{"value":"full_time","quote":"Full-time permanent role"},
+             "experienceLevel":null,
+             "conditions":[],
+             "requirements":[{"priority":"must_have","text":"SQL and Python for data analysis",
+                              "quote":"SQL and Python for data analysis"}]}
+            """;
+
     private static final AtomicInteger PROVIDER_CALLS = new AtomicInteger();
+    // When set, map_requirements answers with unusable output, so the gateway's bounded retries end as a failure.
+    private static final AtomicBoolean FIT_FAILS = new AtomicBoolean();
+
+    // A synthetic map_requirements reply built only from the IDs the request admitted. The first requirement cites
+    // the first claim directly, the second has no support, and any further ones cite it as transferable.
+    static String fitReply(String input) {
+        if (FIT_FAILS.get()) {
+            return "{}";
+        }
+        var json = new ObjectMapper();
+        var source = json.readTree(input);
+        var evidence = source.path("evidence");
+        String first = evidence.isEmpty() ? null : evidence.get(0).path("id").asString();
+        var mappings = json.createArrayNode();
+        int index = 0;
+        for (var requirement : source.path("requirements")) {
+            var mapping = mappings.addObject();
+            mapping.put("requirementId", requirement.path("id").asString());
+            var cited = mapping.putArray("evidenceIds");
+            if (index == 1 || first == null) {
+                mapping.put("support", "none");
+                mapping.put("note", "No confirmed evidence covers this.");
+            } else {
+                mapping.put("support", index == 0 ? "direct" : "transferable");
+                cited.add(first);
+                mapping.put("note", index == 0 ? "Synthetic evidence shows this directly." : "Related synthetic evidence.");
+            }
+            index++;
+        }
+        var reply = json.createObjectNode();
+        reply.set("mappings", mappings);
+        return json.writeValueAsString(reply);
+    }
     private static volatile URI deepSeekLoopbackOrigin;
 
     private FakeProviderApplication() {}
@@ -93,7 +142,8 @@ public final class FakeProviderApplication {
             }
             var request = json.readTree(requestBody);
             String text = request.path("system").asString().contains("Propose discrete evidence claims")
-                    ? SUGGESTIONS : "{}";
+                    ? SUGGESTIONS
+                    : request.path("system").asString().contains("Extract structured Job fields") ? EXTRACTION : "{}";
             String response = """
                     {"id":"msg_fixture","type":"message","model":"fake-provider-model","role":"assistant",
                      "content":[{"type":"text","text":%s}],"stop_reason":"end_turn","stop_sequence":null,
@@ -126,8 +176,13 @@ public final class FakeProviderApplication {
             }
             return (purpose, input, timeout) -> {
                 calls.incrementAndGet();
-                return new TaskProvider.ProviderReply(
-                        "suggest_evidence".equals(purpose) ? SUGGESTIONS : "{}", 5, 6);
+                String reply = switch (purpose) {
+                    case "suggest_evidence" -> SUGGESTIONS;
+                    case "extract_job" -> EXTRACTION;
+                    case "map_requirements" -> fitReply(input);
+                    default -> "{}";
+                };
+                return new TaskProvider.ProviderReply(reply, 5, 6);
             };
         }
 
@@ -149,6 +204,18 @@ public final class FakeProviderApplication {
         @GetMapping("/test-only/provider-calls")
         Map<String, Integer> count() {
             return Map.of("count", calls.get());
+        }
+
+        @GetMapping("/test-only/fit-fails/on")
+        Map<String, Boolean> fitFailsOn() {
+            FIT_FAILS.set(true);
+            return Map.of("fitFails", true);
+        }
+
+        @GetMapping("/test-only/fit-fails/off")
+        Map<String, Boolean> fitFailsOff() {
+            FIT_FAILS.set(false);
+            return Map.of("fitFails", false);
         }
     }
 }

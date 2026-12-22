@@ -1,11 +1,14 @@
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type { ProblemBody } from '../../api/problem'
 import { ErrorNotice } from '../../ui/ErrorNotice'
+import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { AssessmentPanels } from '../matching/AssessmentPanels'
 import { toJobDetailVm } from './jobVm'
-import { FieldList } from './FieldList'
+import { ExtractJobPanel } from './ExtractJobPanel'
+import { FieldList, LABEL_IDS } from './FieldList'
+import { OriginalText } from './OriginalText'
 import { JobAttempts } from './JobAttempts'
 import { RemoveJobDialog } from './RemoveJobDialog'
 import { RequirementsEditor } from './RequirementsEditor'
@@ -21,6 +24,8 @@ export function JobDetailPage() {
   const { jobId = '' } = useParams()
   const job = useJob(jobId)
   const [removing, setRemoving] = useState(false)
+  // The field whose verified quote is shown in the original text, if any.
+  const [highlight, setHighlight] = useState<string | null>(null)
 
   if (job.isPending) {
     return (
@@ -40,6 +45,11 @@ export function JobDetailPage() {
     )
   }
   const vm = toJobDetailVm(job.data)
+  // The translated name of a field, used in the status line and the Back control.
+  const fieldLabel = (key: string) => {
+    const id = (LABEL_IDS as Record<string, MessageId | undefined>)[key]
+    return id ? t(id) : key
+  }
   const originalLines = vm.originalText === null ? null : vm.originalText.split('\n')
 
   return (
@@ -65,17 +75,28 @@ export function JobDetailPage() {
         </div>
       </header>
       <div className="job-layout">
-        <section className="card orig-pane" aria-labelledby="orig-h">
+        <section
+          className="card orig-pane"
+          aria-labelledby="orig-h"
+          onKeyDown={(event: KeyboardEvent) => {
+            if (event.key === 'Escape' && highlight !== null) {
+              setHighlight(null)
+            }
+          }}
+        >
           <div className="orig-head">
             <h2 id="orig-h">{t('job.original.title')}</h2>
           </div>
           <div className="orig-text" id="orig-text">
-            {originalLines === null ? (
+            {originalLines === null || job.data.rawText == null ? (
               <p className="muted">{t('job.original.empty')}</p>
             ) : (
-              originalLines.map((line, index) => <p key={index}>{line}</p>)
+              <OriginalText rawText={job.data.rawText} reviews={job.data.reviews ?? []} highlight={highlight} />
             )}
           </div>
+          <p className="sr-only" role="status">
+            {highlight !== null ? t('job.review.showing', { field: fieldLabel(highlight) }) : ''}
+          </p>
           <div className="orig-foot">
             {vm.sourceUrl ? (
               <>
@@ -85,10 +106,24 @@ export function JobDetailPage() {
             ) : (
               <span>{t('job.original.noSource')}</span>
             )}
+            {highlight !== null ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  const field = highlight
+                  setHighlight(null)
+                  document.querySelector<HTMLElement>(`#field-${field} .quote-btn`)?.focus()
+                }}
+              >
+                {t('job.review.back', { field: fieldLabel(highlight) })}
+              </button>
+            ) : null}
           </div>
         </section>
         <div className="job-details">
-          <FieldList job={job.data} />
+          <ExtractJobPanel jobId={job.data.id} />
+          <FieldList job={job.data} onShowSource={(field) => setHighlight(field)} />
           <RequirementsEditor job={job.data} />
           <AssessmentPanels job={job.data} />
           <JobAttempts job={job.data} />

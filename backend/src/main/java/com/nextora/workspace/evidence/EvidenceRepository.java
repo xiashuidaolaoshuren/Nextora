@@ -28,6 +28,12 @@ class EvidenceRepository {
                 .param("owner", owner).query(Long.class).single();
     }
 
+    boolean hasConfirmed(UUID owner) {
+        return jdbc.sql("""
+                SELECT EXISTS(SELECT 1 FROM evidence_item WHERE user_id=:owner AND status='confirmed')
+                """).param("owner", owner).query(Boolean.class).single();
+    }
+
     void bumpConfirmedRevision(UUID owner) {
         jdbc.sql("""
                 UPDATE workspace_state SET confirmed_evidence_revision = confirmed_evidence_revision + 1,
