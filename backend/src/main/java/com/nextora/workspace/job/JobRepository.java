@@ -859,6 +859,10 @@ public class JobRepository {
         }
     }
 
+    void deleteAll(UUID owner) {
+        jdbc.sql("DELETE FROM job WHERE user_id = :owner").param("owner", owner).update();
+    }
+
     private static Date parseDate(String iso) {
         if (iso == null || iso.isBlank()) {
             return null;

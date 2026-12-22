@@ -35,4 +35,8 @@ public class ConfirmationVerifier {
     public void consume(String token) {
         store.consume(token);
     }
+
+    public void revokeAll(UUID userId) {
+        store.revokeAll(userId);
+    }
 }

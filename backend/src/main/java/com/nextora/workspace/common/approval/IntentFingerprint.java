@@ -31,6 +31,10 @@ public final class IntentFingerprint {
         return sha256("v1|cv_delete|" + cvId + "|" + actionId);
     }
 
+    public static String workspaceDelete(UUID owner, UUID actionId, long generation) {
+        return sha256("v1|workspace_delete_all|" + owner + "|" + actionId + "|" + generation);
+    }
+
     public static String providerTask(
             String purpose,
             UUID resourceId,

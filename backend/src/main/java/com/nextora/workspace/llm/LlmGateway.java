@@ -57,11 +57,18 @@ public class LlmGateway {
     }
 
     public List<LlmCallLog> callLog() {
-        return actions.callLog(currentUser.userId());
+        return ownerWorkGate.inOwnerTransaction(() -> actions.callLog(currentUser.userId()));
+    }
+
+    public void deleteAllForOwner(UUID owner) {
+        if (!currentUser.userId().equals(owner)) {
+            throw new com.nextora.workspace.common.api.ResourceNotFoundException();
+        }
+        actions.deleteAll(owner);
     }
 
     public Map<UUID, FitActionMetadata> fitActionMetadata(Collection<UUID> actionIds) {
-        return actions.fitActionMetadata(currentUser.userId(), actionIds);
+        return ownerWorkGate.inOwnerTransaction(() -> actions.fitActionMetadata(currentUser.userId(), actionIds));
     }
 
     public TaskResult extractJob(TaskAction action, Supplier<TaskAdmission<ExtractionSource>> admit,
@@ -97,7 +104,9 @@ public class LlmGateway {
         Object originalRevision = null;
         for (int ordinal = 1; ordinal <= AttemptBudget.MAX_ATTEMPTS; ordinal++) {
             if (budget.timeout().isZero()) break;
-            if (!ownerWorkGate.inOwnerTransaction(() -> stillReserved(owner, attempt))) return discardedByReset();
+            if (!ownerWorkGate.inAttemptTransaction(() -> stillReserved(owner, attempt)).orElse(false)) {
+                return discardedByReset();
+            }
             TaskAdmission<I> admission;
             try {
                 admission = admit.get();
@@ -114,10 +123,11 @@ public class LlmGateway {
                 return end(owner, attempt, callId, "discarded");
             }
             int sequence = ordinal;
-            UUID id = ownerWorkGate.inOwnerTransaction(() -> stillReserved(owner, attempt) && admission.stillCurrent().getAsBoolean()
+            UUID id = ownerWorkGate.inAttemptTransaction(() -> stillReserved(owner, attempt)
+                            && admission.stillCurrent().getAsBoolean()
                     ? actions.startAttempt(owner, attempt.actionRowId(), purpose,
                             disclosure.provider(), disclosure.model(), sequence)
-                    : null);
+                    : null).orElse(null);
             if (id == null) return end(owner, attempt, callId, "discarded");
             callId = id;
             long start = System.nanoTime();
@@ -135,7 +145,7 @@ public class LlmGateway {
                 }
                 long latency = (System.nanoTime() - start) / 1_000_000;
                 try {
-                    return ownerWorkGate.inOwnerTransaction(() -> {
+                    var publishedResult = ownerWorkGate.inAttemptTransaction(() -> {
                         if (!stillReserved(owner, attempt)) return discardedByReset();
                         boolean published;
                         try {
@@ -148,23 +158,24 @@ public class LlmGateway {
                         actions.finishAction(owner, attempt.actionRowId(), disposition);
                         return new TaskResult(id, disposition, false);
                     });
+                    return publishedResult.orElseGet(LlmGateway::discardedByReset);
                 } catch (RuntimeException e) {
-                    return ownerWorkGate.inOwnerTransaction(() -> {
+                    return ownerWorkGate.inAttemptTransaction(() -> {
                         if (!stillReserved(owner, attempt)) return discardedByReset();
                         actions.finishAttempt(owner, id, reply.inputTokens(), reply.outputTokens(), latency,
                                 "failed", "PUBLICATION_FAILED");
                         actions.finishAction(owner, attempt.actionRowId(), "failed");
                         return new TaskResult(id, "failed", false);
-                    });
+                    }).orElseGet(LlmGateway::discardedByReset);
                 }
             } catch (TaskProvider.Failure failure) {
                 long latency = (System.nanoTime() - start) / 1_000_000;
-                boolean saved = ownerWorkGate.inOwnerTransaction(() -> {
+                boolean saved = ownerWorkGate.inAttemptTransaction(() -> {
                     if (!stillReserved(owner, attempt)) return false;
                     actions.finishAttempt(owner, id, failure.inputTokens, failure.outputTokens, latency,
                             "failed", failure.kind.name());
                     return true;
-                });
+                }).orElse(false);
                 if (!saved) return discardedByReset();
                 if (!budget.awaitRetry(ordinal, failure)) break;
             }
@@ -173,11 +184,11 @@ public class LlmGateway {
     }
 
     private TaskResult end(UUID owner, Attempt attempt, UUID callId, String disposition) {
-        return ownerWorkGate.inOwnerTransaction(() -> {
+        return ownerWorkGate.inAttemptTransaction(() -> {
             if (!stillReserved(owner, attempt)) return discardedByReset();
             actions.finishAction(owner, attempt.actionRowId(), disposition);
             return new TaskResult(callId, disposition, false);
-        });
+        }).orElseGet(LlmGateway::discardedByReset);
     }
 
     private boolean stillReserved(UUID owner, Attempt attempt) {

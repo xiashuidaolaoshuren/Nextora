@@ -94,6 +94,10 @@ public class ConfirmationStore {
         return token != null && byDigest.remove(digest(token)) != null;
     }
 
+    public void revokeAll(UUID userId) {
+        byDigest.values().removeIf(grant -> grant.userId().equals(userId));
+    }
+
     private void prune() {
         Instant now = clock.instant();
         byDigest.values().removeIf(grant -> grant.expiresAt().isBefore(now));

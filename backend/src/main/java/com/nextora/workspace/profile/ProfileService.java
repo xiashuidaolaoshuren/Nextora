@@ -3,6 +3,7 @@ package com.nextora.workspace.profile;
 import com.nextora.workspace.common.CurrentUser;
 import com.nextora.workspace.common.OwnerWorkGate;
 import com.nextora.workspace.common.api.FieldError;
+import com.nextora.workspace.common.api.ResourceNotFoundException;
 import com.nextora.workspace.common.api.JsonOptional;
 import com.nextora.workspace.common.api.ValidationFailure;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,13 @@ public class ProfileService {
     }
 
     public Profile get() {
-        return repository.find(currentUser.userId()).orElseGet(ProfileService::emptyProfile);
+        return ownerWorkGate.inOwnerTransaction(
+                () -> repository.find(currentUser.userId()).orElseGet(ProfileService::emptyProfile));
+    }
+
+    public void deleteAllForOwner(UUID owner) {
+        if (!currentUser.userId().equals(owner)) throw new ResourceNotFoundException();
+        repository.deleteAll(owner);
     }
 
     public Profile patch(PatchProfileRequest request) {

@@ -2,6 +2,7 @@ package com.nextora.workspace.common.approval;
 
 import com.nextora.workspace.common.CurrentUser;
 import com.nextora.workspace.common.OwnerWorkGate;
+import com.nextora.workspace.common.api.ConflictException;
 import com.nextora.workspace.common.api.FieldError;
 import com.nextora.workspace.common.api.ForbiddenInteractionException;
 import com.nextora.workspace.common.api.RequestFailure;
@@ -98,10 +99,11 @@ public class ConfirmationController {
         JsonNode intent = body.get("intent");
 
         List<FieldError> errors = new ArrayList<>();
-        if (purpose == null || (!PURPOSES.contains(purpose) && !disclosure.isTask(purpose))) {
+        boolean workspaceDelete = "workspace_delete_all".equals(purpose);
+        if (purpose == null || (!PURPOSES.contains(purpose) && !workspaceDelete && !disclosure.isTask(purpose))) {
             errors.add(new FieldError("purpose", "UNSUPPORTED_VALUE"));
         }
-        if (resourceId == null) {
+        if (!workspaceDelete && resourceId == null) {
             errors.add(new FieldError("resourceId", "BLANK"));
         }
         if (actionId == null) {
@@ -111,10 +113,16 @@ public class ConfirmationController {
             throw new ValidationFailure(errors);
         }
 
+        // Reserve issuance against the owner's current generation and pending gate.
+        ownerWorkGate.inOwnerTransaction(() -> null);
         UUID userId = currentUser.userId();
         Long expectedRevision = null;
         String fingerprint;
-        if (disclosure.isTask(purpose)) {
+        if (workspaceDelete) {
+            GenerationIntent generationIntent = workspaceIntent(body, actionId, userId);
+            resourceId = userId;
+            fingerprint = IntentFingerprint.workspaceDelete(userId, actionId, generationIntent.generation());
+        } else if (disclosure.isTask(purpose)) {
             if (!disclosure.available()) {
                 throw new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_UNAVAILABLE");
             }
@@ -154,6 +162,39 @@ public class ConfirmationController {
                 .cacheControl(CacheControl.noStore())
                 .body(new Issued(token));
     }
+
+    private GenerationIntent workspaceIntent(JsonNode body, UUID actionId, UUID userId) {
+        List<FieldError> errors = new ArrayList<>();
+        if (!body.isObject() || !Set.of("purpose", "actionId", "intent").containsAll(body.propertyNames())) {
+            errors.add(new FieldError("request", "UNSUPPORTED_VALUE"));
+        }
+        JsonNode intent = body.get("intent");
+        if (intent == null || !intent.isObject()
+                || intent.size() != 1 || !intent.has("generation")
+                || !intent.get("generation").isString()) {
+            errors.add(new FieldError("intent", "UNSUPPORTED_VALUE"));
+        } else {
+            String generation = intent.get("generation").asString();
+            if (!generation.matches("0|[1-9][0-9]{0,18}")) {
+                errors.add(new FieldError("intent.generation", "UNSUPPORTED_VALUE"));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new ValidationFailure(errors);
+        }
+        long generation;
+        try {
+            generation = Long.parseLong(intent.get("generation").asString());
+        } catch (NumberFormatException e) {
+            throw new ValidationFailure(List.of(new FieldError("intent.generation", "UNSUPPORTED_VALUE")));
+        }
+        if (ownerWorkGate.state().generation() != generation) {
+            throw new ConflictException("WORKSPACE_CHANGED");
+        }
+        return new GenerationIntent(generation);
+    }
+
+    private record GenerationIntent(long generation) {}
 
     private void validateProviderIntent(JsonNode body, JsonNode intent, String purpose) {
         List<FieldError> errors = new ArrayList<>();

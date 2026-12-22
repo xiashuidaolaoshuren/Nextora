@@ -118,6 +118,57 @@ class CvRepository {
                 .param("owner", owner).param("id", id).query((rs, n) -> view(rs)).optional();
     }
 
+    record ExportRow(
+            UUID id, String lifecycle, String fileName, String contentType, String label,
+            UUID parentVersionId, Boolean isDefault, String extractionState, String extractedText,
+            java.time.Instant createdAt, java.time.Instant updatedAt, java.time.Instant deletedAt,
+            UUID fileKey, Long storageEpoch) {}
+
+    List<ExportRow> exportRows(UUID owner) {
+        return jdbc.sql("""
+                        SELECT id, lifecycle, file_name, content_type, label, parent_version_id, is_default,
+                            extraction_state, extracted_text, created_at, updated_at, deleted_at,
+                            file_key, storage_epoch
+                        FROM cv_version WHERE user_id=:owner
+                        ORDER BY created_at NULLS LAST, id
+                        """).param("owner", owner)
+                .query((rs, n) -> new ExportRow(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("lifecycle"),
+                        rs.getString("file_name"),
+                        rs.getString("content_type"),
+                        rs.getString("label"),
+                        rs.getObject("parent_version_id", UUID.class),
+                        rs.getObject("is_default", Boolean.class),
+                        rs.getString("extraction_state"),
+                        rs.getString("extracted_text"),
+                        instant(rs.getTimestamp("created_at")),
+                        instant(rs.getTimestamp("updated_at")),
+                        instant(rs.getTimestamp("deleted_at")),
+                        rs.getObject("file_key", UUID.class),
+                        rs.getObject("storage_epoch", Long.class)))
+                .list();
+    }
+
+    Optional<FileRef> availableFile(UUID owner, UUID id) {
+        return jdbc.sql("""
+                        SELECT file_key, storage_epoch, file_name, content_type FROM cv_version
+                        WHERE user_id=:owner AND id=:id AND lifecycle IN ('active','archived')
+                        """).param("owner", owner).param("id", id)
+                .query((rs, n) -> new FileRef(
+                        rs.getObject("file_key", UUID.class), rs.getLong("storage_epoch"),
+                        rs.getString("file_name"), rs.getString("content_type")))
+                .optional();
+    }
+
+    private static java.time.Instant instant(java.sql.Timestamp value) {
+        return value == null ? null : value.toInstant();
+    }
+
+    void deleteAll(UUID owner) {
+        jdbc.sql("DELETE FROM cv_version WHERE user_id=:owner").param("owner", owner).update();
+    }
+
     private static CvDtos.View view(ResultSet rs) throws SQLException {
         return switch (rs.getString("lifecycle")) {
             case "deletion_pending" -> new CvDtos.Pending(rs.getObject("id", UUID.class));

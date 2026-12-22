@@ -17,6 +17,65 @@ paths:
                 $ref: '#/components/schemas/WorkspaceStatus'
         default:
           $ref: '#/components/responses/Problem'
+  /workspace/delete-all:
+    get:
+      operationId: getWorkspaceDeletion
+      responses:
+        '200':
+          description: Local workspace deletion state and generation
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceDeletionStatus'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: deleteWorkspaceData
+      description: Accept confirmed deletion of all local Candidate data. Poll getWorkspaceDeletion for completion. This cannot recall downloaded exports or data already sent to a provider.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceDeletionRequest'
+      responses:
+        '202':
+          description: Deletion accepted; files and records are cleaned in the background
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceDeletionStatus'
+        default:
+          $ref: '#/components/responses/Problem'
+  /workspace/export:
+    get:
+      operationId: exportWorkspace
+      description: Portable ZIP export v1 of the current Candidate's records, metadata and available CV files. Not a backup, restore or import format.
+      responses:
+        '200':
+          description: Portable ZIP archive; no restore or import endpoint exists
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: '#/components/responses/Problem'
   /openapi.yaml:
     get:
       operationId: getOpenApiDocument
@@ -833,6 +892,30 @@ components:
           $ref: '#/components/schemas/ModelStatus'
         disclosureVersion:
           type: integer
+    WorkspaceDeletionStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - state
+        - generation
+      properties:
+        state:
+          type: string
+          enum: [ready, pending]
+        generation:
+          type: string
+    WorkspaceDeletionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - actionId
+        - confirmationToken
+      properties:
+        actionId:
+          type: string
+          format: uuid
+        confirmationToken:
+          type: string
     ModelStatus:
       type: object
       required:
@@ -1863,6 +1946,31 @@ components:
       oneOf:
         - $ref: '#/components/schemas/RecordedConfirmationRequest'
         - $ref: '#/components/schemas/ProviderConfirmationRequest'
+        - $ref: '#/components/schemas/WorkspaceDeletionConfirmationRequest'
+    WorkspaceDeletionConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - purpose
+        - actionId
+        - intent
+      properties:
+        purpose:
+          type: string
+          enum:
+            - workspace_delete_all
+        actionId:
+          type: string
+          format: uuid
+        intent:
+          type: object
+          additionalProperties: false
+          required:
+            - generation
+          properties:
+            generation:
+              type: string
+              pattern: '0|[1-9][0-9]{0,18}'
     RecordedConfirmationRequest:
       type: object
       required:

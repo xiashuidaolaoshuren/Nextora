@@ -1,0 +1,1 @@
+ALTER TABLE workspace_state ADD COLUMN purge_pending BOOLEAN NOT NULL DEFAULT FALSE;

@@ -21,7 +21,9 @@ final class CvContentReader {
     private final CvFileStore files;
     private final Semaphore readers = new Semaphore(4);
     private final Semaphore buffers = new Semaphore(4);
-    private final ConcurrentHashMap<UUID, Integer> active = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<ReadKey, Integer> active = new ConcurrentHashMap<>();
+
+    record ReadKey(UUID owner, long epoch, UUID key) {}
 
     CvContentReader(CvFileStore files) { this.files = files; }
 
@@ -29,10 +31,11 @@ final class CvContentReader {
     record Admission(CvRepository.FileRef ref, Lease lease) {}
 
     // Called under the owner gate before releasing the availability snapshot.
-    Admission admit(CvRepository.FileRef ref) {
+    Admission admit(UUID owner, CvRepository.FileRef ref) {
         if (!readers.tryAcquire()) throw busy();
-        active.merge(ref.key(), 1, Integer::sum);
-        var lease = new Lease(ref.key());
+        ReadKey key = new ReadKey(owner, ref.epoch(), ref.key());
+        active.merge(key, 1, Integer::sum);
+        var lease = new Lease(key);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
                 if (status != STATUS_COMMITTED) {
@@ -44,10 +47,21 @@ final class CvContentReader {
         return new Admission(ref, lease);
     }
 
-    boolean reading(UUID key) { return active.containsKey(key); }
+    boolean reading(UUID owner, long epoch, UUID key) {
+        return active.containsKey(new ReadKey(owner, epoch, key));
+    }
+
+    boolean activeForOwner(UUID owner) {
+        return active.keySet().stream().anyMatch(key -> key.owner().equals(owner));
+    }
 
     Download read(UUID owner, Supplier<Admission> admit) {
+        return read(owner, admit, java.time.Duration.ofSeconds(5));
+    }
+
+    Download read(UUID owner, Supplier<Admission> admit, java.time.Duration wait) {
         if (!buffers.tryAcquire()) throw busy();
+        long waitNanos = wait.toNanos();
         try {
             var admission = admit.get();
             var ref = admission.ref();
@@ -71,7 +85,7 @@ final class CvContentReader {
                 throw e;
             }
             try {
-                byte[] bytes = result.get(5, TimeUnit.SECONDS);
+                byte[] bytes = result.get(Math.max(1L, waitNanos), TimeUnit.NANOSECONDS);
                 return new Download(ref, bytes);
             } catch (InterruptedException e) {
                 abandon(result);
@@ -99,10 +113,10 @@ final class CvContentReader {
     }
 
     private final class Lease {
-        private final UUID key;
+        private final ReadKey key;
         private final AtomicBoolean released = new AtomicBoolean();
 
-        private Lease(UUID key) { this.key = key; }
+        private Lease(ReadKey key) { this.key = key; }
 
         void release() {
             if (released.compareAndSet(false, true)) {

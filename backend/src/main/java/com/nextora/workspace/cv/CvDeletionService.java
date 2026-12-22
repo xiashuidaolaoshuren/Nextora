@@ -53,6 +53,13 @@ class CvDeletionService {
             }
             repository.markPending(owner, cvId);
             evidenceClose.ifAvailable(hook -> hook.closeSource(owner, cvId));
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            cvs.cancelExportsContaining(owner, cvId);
+                        }
+                    });
             return new CvDtos.Pending(cvId);
         });
         confirmations.consume(token);

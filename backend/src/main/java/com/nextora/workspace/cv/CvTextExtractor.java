@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.zip.ZipFile;
 
 /** Local document format checks. Container inspection runs in the parser process. */
@@ -74,9 +75,20 @@ class CvTextExtractor {
     }
 
     synchronized Extraction extract(Path file, String suffix) throws IOException {
+        return extractIn(null, null, file, suffix);
+    }
+
+    synchronized Extraction extract(UUID owner, long epoch, Path file, String suffix) throws IOException {
+        return extractIn(java.util.Objects.requireNonNull(owner), epoch, file, suffix);
+    }
+
+    private Extraction extractIn(UUID owner, Long epoch, Path file, String suffix) throws IOException {
         if (!reapStopped()) throw new IOException("CV parser is still stopping");
-        Files.createDirectories(scratch);
-        Path run = Files.createTempDirectory(scratch, "cv-parse-");
+        Path parent = owner == null ? scratch : scratch.resolve(owner.toString()).resolve(Long.toString(epoch));
+        Files.createDirectories(parent);
+        Path run = Files.createTempDirectory(parent, "cv-parse-");
+        Files.write(run.resolve("lock"), new byte[0], java.nio.file.StandardOpenOption.CREATE_NEW,
+                java.nio.file.StandardOpenOption.WRITE);
         boolean kept = false;
         Process process = null;
         Throwable primary = null;
@@ -134,6 +146,91 @@ class CvTextExtractor {
         }
     }
 
+    /** Removes only this owner's parser runs. Returns false when a live parser still holds a run. */
+    synchronized boolean sweepOwner(UUID owner) {
+        try {
+            Path ownerDir = scratch.resolve(owner.toString());
+            if (!Files.exists(ownerDir, LinkOption.NOFOLLOW_LINKS)) return true;
+            if (!Files.isDirectory(ownerDir, LinkOption.NOFOLLOW_LINKS)) return false;
+            try (var epochs = Files.newDirectoryStream(ownerDir)) {
+                for (Path epoch : epochs) {
+                    if (!Files.isDirectory(epoch, LinkOption.NOFOLLOW_LINKS)) return false;
+                    try (var runs = Files.newDirectoryStream(epoch)) {
+                        for (Path run : runs) {
+                            if (!Files.isDirectory(run, LinkOption.NOFOLLOW_LINKS)) return false;
+                            if (!sweepRun(run)) return false;
+                        }
+                    }
+                    Files.deleteIfExists(epoch);
+                }
+            }
+            Files.deleteIfExists(ownerDir);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean sweepRun(Path run) throws IOException {
+        if (retained != null && retained.run().equals(run)) {
+            if (retained.process() != null && retained.process().isAlive()) return false;
+            deleteScratch(run);
+            retained = null;
+            return true;
+        }
+        Path lock = run.resolve("lock");
+        if (!Files.isRegularFile(lock, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.exists(lock, LinkOption.NOFOLLOW_LINKS)) return false;
+            removeScratch(run);
+            return true;
+        }
+        Path revoked = run.resolve("revoked");
+        try {
+            Files.write(revoked, new byte[0], java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE);
+        } catch (java.nio.file.FileAlreadyExistsException ignored) {
+            // A previous sweep left the revocation marker in place.
+        }
+        try (var channel = java.nio.channels.FileChannel.open(lock, java.nio.file.StandardOpenOption.WRITE)) {
+            var held = channel.tryLock();
+            if (held == null) return false;
+            try {
+                try (var entries = Files.newDirectoryStream(run)) {
+                    for (Path entry : entries) {
+                        String name = entry.getFileName().toString();
+                        if (name.equals("lock") || name.equals("revoked")) continue;
+                        removeScratch(entry);
+                    }
+                }
+                boolean lockDeleted = false;
+                try {
+                    Files.deleteIfExists(lock);
+                    lockDeleted = true;
+                } catch (IOException lockedFile) {
+                    // Windows may refuse to unlink an open locked file; retry while the marker remains.
+                }
+                if (lockDeleted) {
+                    Files.deleteIfExists(revoked);
+                    Files.deleteIfExists(run);
+                    return true;
+                }
+                held.release();
+                try {
+                    Files.deleteIfExists(lock);
+                } catch (IOException stillBusy) {
+                    return false;
+                }
+                Files.deleteIfExists(revoked);
+                Files.deleteIfExists(run);
+                return true;
+            } finally {
+                if (held.isValid()) held.release();
+            }
+        } catch (java.nio.channels.OverlappingFileLockException | IOException busy) {
+            return false;
+        }
+    }
+
     /** Retries only a retained run whose worker has exited; never waits for a process or a running parse. */
     boolean reapStopped() {
         synchronized (cleanupLock) {
@@ -187,6 +284,7 @@ class CvTextExtractor {
         command.add(file.toAbsolutePath().toString());
         command.add(suffix);
         command.add(result.toAbsolutePath().toString());
+        command.add(run.resolve("lock").toAbsolutePath().toString());
         return command;
     }
 
@@ -202,13 +300,14 @@ class CvTextExtractor {
         }
     }
 
+    /** Legacy flat runs have no owner attribution and are removed only during ordinary startup. */
     void reconcileScratch() throws IOException {
         var noFollow = LinkOption.NOFOLLOW_LINKS;
         if (!Files.exists(scratch, noFollow)) return;
         if (!Files.isDirectory(scratch, noFollow)) throw new IOException("Invalid CV scratch directory");
         try (var runs = Files.newDirectoryStream(scratch, "cv-parse-*")) {
             for (Path run : runs) {
-                if (Files.isDirectory(run, noFollow)) removeScratch(run);
+                if (Files.isDirectory(run, noFollow)) sweepRun(run);
             }
         }
     }

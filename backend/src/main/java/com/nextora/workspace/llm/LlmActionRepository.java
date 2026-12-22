@@ -133,6 +133,10 @@ class LlmActionRepository {
                         """).param("owner", owner).param("epoch", epoch).update();
     }
 
+    void deleteAll(UUID owner) {
+        jdbc.sql("DELETE FROM llm_action WHERE user_id = :owner").param("owner", owner).update();
+    }
+
     void finishAction(UUID owner, UUID id, String disposition) {
         jdbc.sql("""
                         UPDATE llm_action SET disposition = :disposition, updated_at = NOW()

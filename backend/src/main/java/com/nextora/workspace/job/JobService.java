@@ -29,24 +29,33 @@ public class JobService {
     }
 
     public List<JobSummary> list() {
-        return repository.listSummaries(currentUser.userId());
+        return ownerWorkGate.inOwnerTransaction(() -> repository.listSummaries(currentUser.userId()));
     }
 
     public List<JobAssessmentSnapshot> listAssessmentSnapshots() {
-        return repository.listAssessmentSnapshots(currentUser.userId());
+        return ownerWorkGate.inOwnerTransaction(() -> repository.listAssessmentSnapshots(currentUser.userId()));
+    }
+
+    /** Full owner Jobs captured together for a portable export. */
+    public List<Job> exportAll() {
+        UUID owner = currentUser.userId();
+        return ownerWorkGate.inOwnerTransaction(() -> repository.listSummaries(owner).stream()
+                .map(summary -> repository.findFull(owner, summary.id())
+                        .orElseThrow(ResourceNotFoundException::new))
+                .toList());
     }
 
     public Optional<JobSummary> summary(UUID jobId) {
         if (jobId == null) {
             return Optional.empty();
         }
-        return repository.findSummary(currentUser.userId(), jobId);
+        return ownerWorkGate.inOwnerTransaction(() -> repository.findSummary(currentUser.userId(), jobId));
     }
 
     public Job find(UUID jobId) {
-        return repository
+        return ownerWorkGate.inOwnerTransaction(() -> repository
                 .findFull(currentUser.userId(), jobId)
-                .orElseThrow(ResourceNotFoundException::new);
+                .orElseThrow(ResourceNotFoundException::new));
     }
 
     public RequirementsSnapshot requirementsSnapshot(UUID jobId) {
@@ -234,11 +243,18 @@ public class JobService {
         return changed ? revision + 1 : revision;
     }
 
+    public void deleteAllForOwner(UUID owner) {
+        if (!currentUser.userId().equals(owner)) throw new ResourceNotFoundException();
+        repository.deleteAll(owner);
+    }
+
     public DuplicateCheckResponse duplicateCheck(DuplicateCheckRequest request) {
         JobFieldValidator.validateDuplicateCheck(request.rawText());
-        String key = JobTextPolicy.duplicateKey(request.rawText());
-        List<JobSummary> dupes = repository.findDuplicatesByKey(currentUser.userId(), key, null);
-        return new DuplicateCheckResponse(dupes);
+        return ownerWorkGate.inOwnerTransaction(() -> {
+            String key = JobTextPolicy.duplicateKey(request.rawText());
+            List<JobSummary> dupes = repository.findDuplicatesByKey(currentUser.userId(), key, null);
+            return new DuplicateCheckResponse(dupes);
+        });
     }
 
     private static JobFields toFields(Job job) {

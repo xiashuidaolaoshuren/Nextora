@@ -90,11 +90,19 @@ public class ApplicationService {
         });
     }
 
+    /** Purge-only delete, called inside the workspace purge transaction after its gate admits it. */
+    public void deleteAllForOwner(UUID owner) {
+        if (!currentUser.userId().equals(owner)) throw new ResourceNotFoundException();
+        repository.deleteAll(owner);
+    }
+
     public List<ApplicationEventView> events(UUID applicationId) {
         UUID userId = currentUser.userId();
-        if (!repository.exists(userId, applicationId)) {
-            throw new ResourceNotFoundException();
-        }
-        return repository.events(userId, applicationId);
+        return ownerWorkGate.inOwnerTransaction(() -> {
+            if (!repository.exists(userId, applicationId)) {
+                throw new ResourceNotFoundException();
+            }
+            return repository.events(userId, applicationId);
+        });
     }
 }

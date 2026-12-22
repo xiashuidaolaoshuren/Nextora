@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -15,6 +16,75 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CvTextExtractorTest {
     @TempDir Path temp;
+
+    @Test
+    void parserScratchIsScopedToOwnerAndGenerationAndSweepable() throws Exception {
+        Path scratch = temp.resolve("scoped");
+        Path file = temp.resolve("fixture.pdf");
+        try (var in = getClass().getResourceAsStream("/cv/synthetic.pdf")) { Files.copy(in, file); }
+        var observedRun = new java.util.concurrent.atomic.AtomicReference<Path>();
+        var extractor = new CvTextExtractor(scratch, java.time.Duration.ofSeconds(5)) {
+            @Override java.util.List<String> command(Path file, String suffix, Path run, Path result) {
+                observedRun.set(run);
+                return super.command(file, suffix, run, result);
+            }
+        };
+        UUID owner = UUID.randomUUID();
+        long epoch = 7;
+        var result = extractor.extract(owner, epoch, file, "pdf");
+        assertThat(result.text()).contains("Synthetic applicant");
+        assertThat(observedRun.get().toAbsolutePath().toString()).startsWith(
+                scratch.resolve(owner.toString()).resolve(Long.toString(epoch)).toAbsolutePath().toString());
+        assertThat(observedRun.get()).doesNotExist();
+        assertThat(extractor.sweepOwner(owner)).isTrue();
+        assertThat(scratch.resolve(owner.toString())).doesNotExist();
+    }
+
+    @Test
+    void survivingParserBlocksSweepUntilItExitsAndCannotRecreateARunLater() throws Exception {
+        Path scratch = temp.resolve("locked");
+        UUID owner = UUID.randomUUID();
+        long epoch = 3;
+        Path epochDir = Files.createDirectories(scratch.resolve(owner.toString()).resolve(Long.toString(epoch)));
+        Path run = Files.createDirectory(epochDir.resolve("cv-parse-held"));
+        Path lock = Files.write(run.resolve("lock"), new byte[0]);
+        Path ready = run.resolve("ready");
+        String javaExe = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString();
+        String cp = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+        Process child = new ProcessBuilder(javaExe, "-cp", cp, LockHolder.class.getName(),
+                lock.toString(), ready.toString()).redirectErrorStream(true).start();
+        var extractor = new CvTextExtractor(scratch, java.time.Duration.ofSeconds(5));
+        try {
+            long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (!Files.exists(ready) && System.nanoTime() < until) Thread.sleep(20);
+            assertThat(ready).exists();
+            assertThat(extractor.sweepOwner(owner)).isFalse();
+            assertThat(run).exists();
+        } finally {
+            child.destroyForcibly();
+            child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(extractor.sweepOwner(owner)).isTrue();
+        assertThat(run).doesNotExist();
+        Process late = new ProcessBuilder(javaExe, "-cp", cp, LockHolder.class.getName(),
+                lock.toString(), ready.toString()).redirectErrorStream(true).start();
+        assertThat(late.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(late.exitValue()).isNotZero();
+        assertThat(run).doesNotExist();
+    }
+
+    public static class LockHolder {
+        public static void main(String[] args) throws Exception {
+            Path lock = Path.of(args[0]);
+            try (var channel = java.nio.channels.FileChannel.open(lock, java.nio.file.StandardOpenOption.WRITE);
+                 var held = channel.tryLock()) {
+                if (held == null) System.exit(3);
+                Files.writeString(Path.of(args[1]), "locked");
+                Thread.sleep(60_000);
+            }
+        }
+    }
 
     @Test
     void validatesActualDocumentTypeAgainstTheSuffix() throws Exception {

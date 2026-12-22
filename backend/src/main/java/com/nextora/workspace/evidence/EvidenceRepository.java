@@ -145,6 +145,10 @@ class EvidenceRepository {
                 .param("owner", owner).param("id", id).query((rs, n) -> item(rs)).optional();
     }
 
+    void deleteAll(UUID owner) {
+        jdbc.sql("DELETE FROM evidence_item WHERE user_id=:owner").param("owner", owner).update();
+    }
+
     private static EvidenceDtos.Item item(ResultSet rs) throws SQLException {
         return new EvidenceDtos.Item(
                 rs.getObject("id", UUID.class),
