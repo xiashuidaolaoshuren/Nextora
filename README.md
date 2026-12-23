@@ -76,9 +76,13 @@ Download from Settings or `GET /api/v1/workspace/export`. The response is an att
 
 - `manifest.json`: `formatVersion: 1`, the eight JSON resources under `resources` (`name` and `entry`), and `cvFiles`, which maps each included CV version ID to `cvs/<id>.<ext>`.
 - UTF-8 JSON resources: `profile.json`, `jobs.json`, `applications.json`, `application-events.json`, `evidence.json`, `matches.json`, `cv-versions.json` and `model-calls.json`.
-- CV originals and extracted text for active and archived CV versions only, under `cvs/`. Pending and deleted CVs appear as minimal markers in `cv-versions.json` without file bytes, extracted text, filename, label, file key or parent metadata.
+- Unchanged CV originals for active and archived CV versions only, under `cvs/`, with each version ID mapped to its entry by `manifest.json`'s `cvFiles`. Available extracted text is in `cv-versions.json` as `extractedText`. Pending and deleted CVs appear as minimal markers in `cv-versions.json` without file bytes, extracted text, filename, label, file key or parent metadata.
 
 An export contains only the current Candidate's visible records. `evidence.json` includes suggested and rejected Evidence Items as well as confirmed ones, each with its status; unconfirmed items from a CV whose deletion was accepted are left out. The export also excludes pending CV content, secrets, internal paths and raw provider payloads. It is a portable data export, not a backup: there is no import or restore endpoint. Treat the ZIP as sensitive data.
+
+**Export limits and retries.** For the current Candidate, one export can run at a time across browser tabs and API clients. If another export is already active, the API returns `503` with code `EXPORT_BUSY`; wait for it to finish or reach its delivery deadline, then retry. The default 60-second delivery deadline starts when ZIP streaming begins, after snapshot preparation; it does not limit the whole request.
+
+A delivery deadline expiry, a CV read failure, or accepted deletion of included CV data or the workspace during streaming can interrupt a download before the archive is complete. A failure before streaming starts can return `503` with code `EXPORT_UNAVAILABLE`; after response headers are sent, an HTTP `200` response can still contain an incomplete ZIP. Settings checks ZIP structure before saving. For direct API use, verify the archive with a ZIP reader, discard incomplete copies, and request a new export. While delete-all is pending, `409` with code `WORKSPACE_DELETION_PENDING` refuses export; wait for status `ready` before retrying. An export after deletion finishes does not recover deleted data.
 
 ### CV deletion and delete-all
 
