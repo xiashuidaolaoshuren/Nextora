@@ -78,7 +78,7 @@ Download from Settings or `GET /api/v1/workspace/export`. The response is an att
 - UTF-8 JSON resources: `profile.json`, `jobs.json`, `applications.json`, `application-events.json`, `evidence.json`, `matches.json`, `cv-versions.json` and `model-calls.json`.
 - CV originals and extracted text for active and archived CV versions only, under `cvs/`. Pending and deleted CVs appear as minimal markers in `cv-versions.json` without file bytes, extracted text, filename, label, file key or parent metadata.
 
-An export contains only the current Candidate's visible records. It excludes hidden or unconfirmed evidence, pending CV content, secrets, internal paths and raw provider payloads. It is a portable data export, not a backup: there is no import or restore endpoint. Treat the ZIP as sensitive data.
+An export contains only the current Candidate's visible records. `evidence.json` includes suggested and rejected Evidence Items as well as confirmed ones, each with its status; unconfirmed items from a CV whose deletion was accepted are left out. The export also excludes pending CV content, secrets, internal paths and raw provider payloads. It is a portable data export, not a backup: there is no import or restore endpoint. Treat the ZIP as sensitive data.
 
 ### CV deletion and delete-all
 
