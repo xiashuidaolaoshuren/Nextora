@@ -150,7 +150,7 @@ class CvTextExtractor {
     synchronized boolean sweepOwner(UUID owner) {
         try {
             Path ownerDir = scratch.resolve(owner.toString());
-            if (!Files.exists(ownerDir, LinkOption.NOFOLLOW_LINKS)) return true;
+            if (attributesOrNull(ownerDir) == null) return true;
             if (!Files.isDirectory(ownerDir, LinkOption.NOFOLLOW_LINKS)) return false;
             try (var epochs = Files.newDirectoryStream(ownerDir)) {
                 for (Path epoch : epochs) {
@@ -165,9 +165,17 @@ class CvTextExtractor {
                 }
             }
             Files.deleteIfExists(ownerDir);
-            return true;
+            return attributesOrNull(ownerDir) == null;
         } catch (IOException | RuntimeException e) {
             return false;
+        }
+    }
+
+    private static java.nio.file.attribute.BasicFileAttributes attributesOrNull(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (java.nio.file.NoSuchFileException absent) {
+            return null;
         }
     }
 

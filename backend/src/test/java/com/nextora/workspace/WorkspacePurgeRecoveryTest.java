@@ -313,6 +313,63 @@ class WorkspacePurgeRecoveryTest {
         }
     }
 
+    @Test
+    void indeterminateOriginalStorageLookupKeepsPurgePendingUntilRecovery() throws Exception {
+        assertIndeterminateOwnerLookupKeepsPurgePending(false);
+    }
+
+    @Test
+    void indeterminateParserScratchLookupKeepsPurgePendingUntilRecovery() throws Exception {
+        assertIndeterminateOwnerLookupKeepsPurgePending(true);
+    }
+
+    private void assertIndeterminateOwnerLookupKeepsPurgePending(boolean scratch) throws Exception {
+        try (ConfigurableApplicationContext app = start()) {
+            JdbcClient jdbc = app.getBean(JdbcClient.class);
+            long old = jdbc.sql("SELECT epoch FROM workspace_state WHERE user_id=:owner")
+                    .param("owner", OWNER).query(Long.class).single();
+            UUID job = UUID.randomUUID();
+            jdbc.sql("INSERT INTO job(user_id,id,status,raw_text) VALUES (:u,:id,'manual','Private pending job')")
+                    .param("u", OWNER).param("id", job).update();
+            Path ownerDir = scratch
+                    ? Files.createDirectories(root.resolve("scratch").resolve(OWNER.toString()))
+                    : Files.createDirectories(root.resolve("files").resolve(OWNER.toString()));
+            Path kept = scratch
+                    ? Files.writeString(Files.createDirectories(
+                            ownerDir.resolve("9").resolve("cv-parse-dead")).resolve("result"), "old extracted text")
+                    : Files.write(Files.createDirectories(ownerDir.resolve("9")).resolve("orphan.cv"),
+                            new byte[]{1, 2, 3});
+            long next = old + 1;
+            try {
+                jdbc.sql("UPDATE workspace_state SET epoch=:next, purge_pending=TRUE WHERE user_id=:owner")
+                        .param("next", next).param("owner", OWNER).update();
+                var purge = app.getBean(com.nextora.workspace.workspace.WorkspacePurgeService.class);
+                try (var mocked = org.mockito.Mockito.mockStatic(
+                        Files.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+                    mocked.when(() -> Files.exists(org.mockito.ArgumentMatchers.eq(ownerDir),
+                            org.mockito.ArgumentMatchers.any(java.nio.file.LinkOption[].class))).thenReturn(false);
+                    mocked.when(() -> Files.readAttributes(org.mockito.ArgumentMatchers.eq(ownerDir),
+                            org.mockito.ArgumentMatchers.eq(java.nio.file.attribute.BasicFileAttributes.class),
+                            org.mockito.ArgumentMatchers.any(java.nio.file.LinkOption[].class)))
+                            .thenThrow(new java.nio.file.AccessDeniedException(ownerDir.toString()));
+                    assertThat(purge.runPendingPurge(OWNER, next)).isFalse();
+                }
+                assertThat(kept).exists();
+                assertThat(jdbc.sql("SELECT purge_pending FROM workspace_state WHERE user_id=:owner")
+                        .param("owner", OWNER).query(Boolean.class).single()).isTrue();
+                assertThat(count(jdbc, "job", OWNER)).isEqualTo(1);
+                assertThat(purge.runPendingPurge(OWNER, next)).isTrue();
+                assertThat(kept).doesNotExist();
+                assertThat(jdbc.sql("SELECT purge_pending FROM workspace_state WHERE user_id=:owner")
+                        .param("owner", OWNER).query(Boolean.class).single()).isFalse();
+            } finally {
+                jdbc.sql("DELETE FROM job WHERE user_id=:owner").param("owner", OWNER).update();
+                jdbc.sql("UPDATE workspace_state SET epoch=:old, purge_pending=FALSE WHERE user_id=:owner")
+                        .param("old", old).param("owner", OWNER).update();
+            }
+        }
+    }
+
     private ConfigurableApplicationContext start(String... extra) {
         var args = new java.util.ArrayList<>(java.util.List.of("--server.port=0",
                 "--spring.datasource.url=" + postgres.getJdbcUrl(),

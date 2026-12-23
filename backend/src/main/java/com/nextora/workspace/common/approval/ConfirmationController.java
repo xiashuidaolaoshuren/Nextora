@@ -113,54 +113,55 @@ public class ConfirmationController {
             throw new ValidationFailure(errors);
         }
 
-        // Reserve issuance against the owner's current generation and pending gate.
-        ownerWorkGate.inOwnerTransaction(() -> null);
-        UUID userId = currentUser.userId();
-        Long expectedRevision = null;
-        String fingerprint;
-        if (workspaceDelete) {
-            GenerationIntent generationIntent = workspaceIntent(body, actionId, userId);
-            resourceId = userId;
-            fingerprint = IntentFingerprint.workspaceDelete(userId, actionId, generationIntent.generation());
-        } else if (disclosure.isTask(purpose)) {
-            if (!disclosure.available()) {
-                throw new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_UNAVAILABLE");
+        return ownerWorkGate.inOwnerTransaction(() -> {
+            UUID userId = currentUser.userId();
+            UUID targetResourceId = resourceId;
+            Long expectedRevision = null;
+            String fingerprint;
+            if (workspaceDelete) {
+                GenerationIntent generationIntent = workspaceIntent(body, actionId, userId);
+                targetResourceId = userId;
+                fingerprint = IntentFingerprint.workspaceDelete(userId, actionId, generationIntent.generation());
+            } else if (disclosure.isTask(purpose)) {
+                if (!disclosure.available()) {
+                    throw new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_UNAVAILABLE");
+                }
+                validateProviderIntent(body, intent, purpose);
+                fingerprint = disclosure.providerTaskFingerprint(
+                        purpose, targetResourceId, actionId, ownerWorkGate.currentEpoch());
+            } else if ("application_applied".equals(purpose)) {
+                if (!body.has("expectedRevision") || body.get("expectedRevision").isNull()) {
+                    throw new ValidationFailure(List.of(new FieldError("expectedRevision", "BLANK")));
+                }
+                expectedRevision = body.get("expectedRevision").asLong();
+                if (intent == null || !"applied".equals(text(intent, "toStatus"))) {
+                    throw new ValidationFailure(List.of(new FieldError("intent.toStatus", "UNSUPPORTED_VALUE")));
+                }
+                fingerprint =
+                        IntentFingerprint.applied(
+                                targetResourceId, actionId, expectedRevision, text(intent, "note"));
+            } else if ("cv_delete".equals(purpose)) {
+                if (intent == null || !intent.isObject() || !intent.isEmpty() || body.hasNonNull("expectedRevision")) {
+                    throw new ValidationFailure(List.of(new FieldError("intent", "EXPECTED_EMPTY_OBJECT")));
+                }
+                fingerprint = IntentFingerprint.cvDelete(targetResourceId, actionId);
+            } else {
+                fingerprint = IntentFingerprint.jobRemove(targetResourceId, actionId);
             }
-            validateProviderIntent(body, intent, purpose);
-            fingerprint = disclosure.providerTaskFingerprint(
-                    purpose, resourceId, actionId, ownerWorkGate.currentEpoch());
-        } else if ("application_applied".equals(purpose)) {
-            if (!body.has("expectedRevision") || body.get("expectedRevision").isNull()) {
-                throw new ValidationFailure(List.of(new FieldError("expectedRevision", "BLANK")));
-            }
-            expectedRevision = body.get("expectedRevision").asLong();
-            if (intent == null || !"applied".equals(text(intent, "toStatus"))) {
-                throw new ValidationFailure(List.of(new FieldError("intent.toStatus", "UNSUPPORTED_VALUE")));
-            }
-            fingerprint =
-                    IntentFingerprint.applied(
-                            resourceId, actionId, expectedRevision, text(intent, "note"));
-        } else if ("cv_delete".equals(purpose)) {
-            if (intent == null || !intent.isObject() || !intent.isEmpty() || body.hasNonNull("expectedRevision")) {
-                throw new ValidationFailure(List.of(new FieldError("intent", "EXPECTED_EMPTY_OBJECT")));
-            }
-            fingerprint = IntentFingerprint.cvDelete(resourceId, actionId);
-        } else {
-            fingerprint = IntentFingerprint.jobRemove(resourceId, actionId);
-        }
 
-        String token =
-                store.issue(
-                        userId,
-                        session.getId(),
-                        purpose,
-                        resourceId,
-                        actionId,
-                        expectedRevision,
-                        fingerprint);
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .body(new Issued(token));
+            String token =
+                    store.issue(
+                            userId,
+                            session.getId(),
+                            purpose,
+                            targetResourceId,
+                            actionId,
+                            expectedRevision,
+                            fingerprint);
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(new Issued(token));
+        });
     }
 
     private GenerationIntent workspaceIntent(JsonNode body, UUID actionId, UUID userId) {

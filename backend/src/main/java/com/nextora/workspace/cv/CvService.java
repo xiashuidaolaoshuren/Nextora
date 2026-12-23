@@ -14,6 +14,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -197,6 +198,19 @@ public class CvService implements SmartInitializingSingleton {
         if (exports.putIfAbsent(owner, snapshot) != null) {
             snapshot.close();
             throw new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "EXPORT_BUSY");
+        }
+        try {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status != STATUS_COMMITTED) snapshot.close();
+                    }
+                });
+            }
+        } catch (RuntimeException e) {
+            snapshot.close();
+            throw e;
         }
         return snapshot;
     }

@@ -101,6 +101,32 @@ class WorkspaceExportLimitsTest {
     }
 
     @Test
+    void commitFailureReleasesTheExportSlotImmediately() {
+        var faulted = new java.util.concurrent.atomic.AtomicBoolean();
+        org.mockito.Mockito.doAnswer(call -> {
+            var snapshot = call.callRealMethod();
+            if (faulted.compareAndSet(false, true)) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void beforeCommit(boolean readOnly) {
+                                throw new IllegalStateException("export commit fault");
+                            }
+                        });
+            }
+            return snapshot;
+        }).when(cvs).beginExport(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong());
+        try {
+            ExportAttempt failed = attemptExport();
+            assertThat(failed.status()).isNotEqualTo(200);
+        } finally {
+            org.mockito.Mockito.reset(cvs);
+        }
+        ExportAttempt next = attemptExport();
+        assertThat(next.status()).isEqualTo(200);
+        assertThat(validZip(next.archive())).isTrue();
+    }
+
+    @Test
     void fileReadFailureReturnsNoCompleteArchiveAndReleasesTheSlot() throws Exception {
         byte[] pdf;
         try (var in = getClass().getResourceAsStream("/cv/synthetic.pdf")) { pdf = in.readAllBytes(); }

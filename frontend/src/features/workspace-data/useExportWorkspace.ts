@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../../api/client'
+import { isCompleteExportZip } from './exportZip'
 
 export const EXPORT_FILE_NAME = 'nextora-workspace-v1.zip'
 
@@ -14,7 +15,10 @@ export function useExportWorkspace() {
       if (!data) {
         throw new Error('Empty export response')
       }
-      const url = URL.createObjectURL(data as Blob)
+      if (!(await isCompleteExportZip(data))) {
+        throw { code: 'EXPORT_UNAVAILABLE', status: 503 }
+      }
+      const url = URL.createObjectURL(data)
       const link = document.createElement('a')
       link.href = url
       link.download = EXPORT_FILE_NAME

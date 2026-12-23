@@ -7,6 +7,9 @@ import { PageHead } from '../ui/PageHead'
 import { renderWithIntl } from '../test/renderWithIntl'
 import { render } from '@testing-library/react'
 import { App } from '../app/App'
+import { installMockApi, type MockApi } from '../test/mockApi'
+
+let api: MockApi
 
 const shellCss = readFileSync(path.resolve(process.cwd(), 'src/styles/shell.css'), 'utf8')
 
@@ -35,15 +38,6 @@ describe('long, pseudo and CJK text', () => {
   })
 
   it('renders the shell in the pseudo locale without truncation helpers', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({ storage: 'local', model: { available: false }, disclosureVersion: 1 }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      ),
-    )
     window.history.pushState({}, '', '/?locale=en-XA')
     render(<App />)
     await screen.findByRole('heading', { level: 1 })
@@ -64,6 +58,12 @@ describe('long, pseudo and CJK text', () => {
 
 beforeEach(() => {
   window.localStorage.clear()
+  api = installMockApi()
+  api.on('GET', '/workspace', () => ({
+    body: { storage: 'local', model: { available: false }, disclosureVersion: 1 },
+  }))
+  api.on('GET', '/workspace/delete-all', () => ({ body: { state: 'ready', generation: '0' } }))
+  api.on('GET', '/jobs', () => ({ body: [] }))
 })
 
 afterEach(() => {

@@ -3,9 +3,9 @@ import { api } from '../../api/client'
 import { issueConfirmation } from '../common/confirmation'
 import { WORKSPACE_DELETION_QUERY_KEY } from './useWorkspaceDeletion'
 
-// Reads the live generation, approves exactly that generation, then posts once with the same action and token.
+// Confirms the generation captured when the dialog opened, approves exactly it, then posts once with the same action and token.
 // A refusal refetches status and never resubmits; the next click starts a new approval with a new action id.
-export function useDeleteWorkspace() {
+export function useDeleteWorkspace(generation: string) {
   const queryClient = useQueryClient()
   return useMutation({
     onError: () => queryClient.invalidateQueries({ queryKey: WORKSPACE_DELETION_QUERY_KEY }),
@@ -19,11 +19,17 @@ export function useDeleteWorkspace() {
       if (status.error || !status.data) {
         throw status.error
       }
+      if (status.data.state !== 'ready') {
+        throw { code: 'WORKSPACE_DELETION_PENDING', status: 409 }
+      }
+      if (status.data.generation !== generation) {
+        throw { code: 'WORKSPACE_CHANGED', status: 409 }
+      }
       const actionId = crypto.randomUUID()
       const confirmationToken = await issueConfirmation({
         purpose: 'workspace_delete_all',
         actionId,
-        intent: { generation: status.data.generation },
+        intent: { generation },
       })
       const { data, error } = await api.POST('/workspace/delete-all', {
         body: { actionId, confirmationToken },

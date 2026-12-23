@@ -16,7 +16,9 @@ export function SettingsPage() {
   const t = useT()
   const exportWorkspace = useExportWorkspace()
   const [deleteOpen, setDeleteOpen] = useState(false)
-  useWorkspaceDeletion()
+  const [deleteGeneration, setDeleteGeneration] = useState<string | null>(null)
+  const deletionStatus = useWorkspaceDeletion()
+  const canOpenDelete = deletionStatus.data?.state === 'ready' && !deletionStatus.isFetching
   const deleteTrigger = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
 
@@ -54,12 +56,24 @@ export function SettingsPage() {
             {t('settings.deleteAll.sectionTitle')}
           </h2>
           <p>{t('settings.deleteAll.sectionBody')}</p>
-          <button ref={deleteTrigger} type="button" className="btn btn-danger" onClick={() => setDeleteOpen(true)}>
+          <button
+            ref={deleteTrigger}
+            type="button"
+            className="btn btn-danger"
+            aria-disabled={!canOpenDelete || undefined}
+            onClick={() => {
+              if (!canOpenDelete || !deletionStatus.data) return
+              setDeleteGeneration(deletionStatus.data.generation)
+              setDeleteOpen(true)
+            }}
+          >
             {t('settings.deleteAll.open')}
           </button>
         </section>
       </div>
-      {deleteOpen ? <WorkspaceDeleteDialog onClose={() => setDeleteOpen(false)} /> : null}
+      {deleteOpen && deleteGeneration !== null ? (
+        <WorkspaceDeleteDialog generation={deleteGeneration} onClose={() => setDeleteOpen(false)} />
+      ) : null}
     </div>
   )
 }

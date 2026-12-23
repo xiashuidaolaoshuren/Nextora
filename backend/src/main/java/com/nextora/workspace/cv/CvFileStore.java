@@ -101,10 +101,11 @@ class CvFileStore {
     /** Removes everything app-managed under this owner's namespace, without following links. */
     boolean sweepOwner(UUID owner) throws IOException {
         Path ownerDir = root.resolve(owner.toString());
-        if (!Files.exists(ownerDir, NOFOLLOW_LINKS)) return true;
-        if (Files.isSymbolicLink(ownerDir) || !Files.isDirectory(ownerDir, NOFOLLOW_LINKS)) {
+        BasicFileAttributes ownerAttrs = attributesOrNull(ownerDir);
+        if (ownerAttrs == null) return true;
+        if (ownerAttrs.isSymbolicLink() || !ownerAttrs.isDirectory()) {
             Files.deleteIfExists(ownerDir);
-            return !Files.exists(ownerDir, NOFOLLOW_LINKS);
+            return attributesOrNull(ownerDir) == null;
         }
         Files.walkFileTree(ownerDir, new java.nio.file.SimpleFileVisitor<Path>() {
             @Override
@@ -120,7 +121,15 @@ class CvFileStore {
                 return java.nio.file.FileVisitResult.CONTINUE;
             }
         });
-        return !Files.exists(ownerDir, NOFOLLOW_LINKS);
+        return attributesOrNull(ownerDir) == null;
+    }
+
+    private static BasicFileAttributes attributesOrNull(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
+        } catch (NoSuchFileException absent) {
+            return null;
+        }
     }
 
     void reconcile(UUID owner, BiPredicate<Long, UUID> referenced) throws IOException {

@@ -8,9 +8,8 @@ export function resetBrowser() {
   window.location.replace('/')
 }
 
-// While a deletion is pending the whole workspace is replaced by a status screen, so no page can read or write it.
-// The server decides: a reload, a second tab or a lost response all recover from the same status.
-// If status is unknown (no answer yet), the app renders normally; the backend still refuses access while pending.
+// The initial status is established before the workspace mounts, so a missed deletion cannot leave stale content.
+// While a deletion is pending or resetting, the whole workspace is replaced by a status screen, so no page can read or write it.
 export function WorkspaceDeletionGate({
   children,
   onReset = resetBrowser,
@@ -19,27 +18,50 @@ export function WorkspaceDeletionGate({
   onReset?: () => void
 }) {
   const t = useT()
-  const { data } = useWorkspaceDeletion()
+  const deletionStatus = useWorkspaceDeletion()
+  const { data } = deletionStatus
   const sawPending = useRef(false)
   const baseline = useRef<string | undefined>(undefined)
   const didReset = useRef(false)
+  let resetting = false
+  if (data) {
+    if (data.state === 'pending') {
+      sawPending.current = true
+    } else {
+      if (baseline.current === undefined) baseline.current = data.generation
+      resetting = sawPending.current || data.generation !== baseline.current
+    }
+  }
 
   // Reset once when this page sees a deletion finish: either it saw pending, or the generation moved since first ready.
   useEffect(() => {
-    if (!data) return
-    if (data.state === 'pending') {
-      sawPending.current = true
-      return
-    }
-    baseline.current ??= data.generation
-    const finished = sawPending.current || data.generation !== baseline.current
-    if (finished && !didReset.current) {
-      didReset.current = true
-      onReset()
-    }
-  }, [data, onReset])
+    if (!resetting || didReset.current) return
+    didReset.current = true
+    onReset()
+  }, [resetting, onReset])
 
-  if (data?.state !== 'pending') {
+  if (!data) {
+    if (deletionStatus.isError && !deletionStatus.isFetching) {
+      return (
+        <main className="main">
+          <div className="page centered">
+            <p role="alert">{t('shell.status.unreachable')}</p>
+            <button type="button" className="btn" onClick={() => void deletionStatus.refetch()}>
+              {t('shell.status.retry')}
+            </button>
+          </div>
+        </main>
+      )
+    }
+    return (
+      <main className="main">
+        <div className="page centered">
+          <p role="status">{t('shell.status.loading')}</p>
+        </div>
+      </main>
+    )
+  }
+  if (data.state !== 'pending' && !resetting) {
     return children
   }
   return (

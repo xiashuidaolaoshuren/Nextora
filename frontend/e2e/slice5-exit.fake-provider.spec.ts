@@ -118,8 +118,31 @@ test('the workspace is exported, then deleted in every open tab, and can be used
   await page.request.post('/api/v1/jobs', { data: { rawText, fields: { title: `Export role ${stamp}` } } })
   const calls = await providerCalls(page)
 
-  // 1. The download holds valid JSON and the unchanged CV.
+  // 1. An incomplete response is refused without a download, then a retry holds valid JSON and the unchanged CV.
   await page.goto('/settings')
+  const original = await page.request.get('/api/v1/workspace/export')
+  expect(original.ok()).toBeTruthy()
+  const fullArchive = await original.body()
+  let truncatedOnce = false
+  await page.route('**/api/v1/workspace/export', async (route) => {
+    if (!truncatedOnce) {
+      truncatedOnce = true
+      await route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'application/zip', 'Cache-Control': 'no-store' },
+        body: fullArchive.subarray(0, fullArchive.length - 22),
+      })
+      return
+    }
+    await route.continue()
+  })
+  let downloads = 0
+  page.on('download', () => {
+    downloads += 1
+  })
+  await page.getByRole('button', { name: 'Download ZIP' }).click()
+  await expect(page.getByRole('alert')).toContainText(/could not be made right now/i)
+  expect(downloads).toBe(0)
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download ZIP' }).click()
   const entries = readZip(await readFile(await (await downloading).path()))

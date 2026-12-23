@@ -72,6 +72,12 @@ class WorkspaceDataApiTest {
                 "{\"purpose\":\"workspace_delete_all\",\"actionId\":\"" + UUID.randomUUID()
                         + "\",\"intent\":{}}")
                 .getStatusCode().value()).isEqualTo(400);
+        for (String malformed : java.util.List.of("x1", "1x", "01", "12345678901234567890", "-1")) {
+            assertThat(issueRaw(cookie, csrf,
+                    "{\"purpose\":\"workspace_delete_all\",\"actionId\":\"" + UUID.randomUUID()
+                            + "\",\"intent\":{\"generation\":\"" + malformed + "\"}}")
+                    .getStatusCode().value()).as(malformed).isEqualTo(400);
+        }
 
         String staleGeneration = Long.toString(Long.parseLong(generation) - 1);
         ResponseEntity<String> stale = issueRaw(cookie, csrf,
@@ -107,7 +113,7 @@ class WorkspaceDataApiTest {
         }
     }
 
-    @Autowired
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     com.nextora.workspace.common.approval.ConfirmationStore grants;
 
     @org.junit.jupiter.api.io.TempDir
@@ -402,6 +408,16 @@ class WorkspaceDataApiTest {
         assertThat(confirmation.get("oneOf")).hasSize(3);
         assertThat(contract.get("components").get("schemas").get("RecordedConfirmationRequest")
                 .get("properties").get("purpose").get("enum").values().toString()).contains("cv_delete");
+        String pattern = contract.path("components").path("schemas")
+                .path("WorkspaceDeletionConfirmationRequest").path("properties").path("intent")
+                .path("properties").path("generation").path("pattern").asString();
+        java.util.regex.Pattern schemaPattern = java.util.regex.Pattern.compile(pattern);
+        for (String valid : java.util.List.of("0", "1", "42", "9223372036854775807")) {
+            assertThat(schemaPattern.matcher(valid).find()).as(valid).isTrue();
+        }
+        for (String invalid : java.util.List.of("x1", "1x", "01", "12345678901234567890", "-1")) {
+            assertThat(schemaPattern.matcher(invalid).find()).as(invalid).isFalse();
+        }
     }
 
     @Test
@@ -444,6 +460,66 @@ class WorkspaceDataApiTest {
             }
         }
         return entries;
+    }
+
+    @Test
+    void grantIssuanceHoldsTheOwnerLockUntilTheGrantIsStored() throws Exception {
+        String cookie = interaction();
+        String csrf = csrf(cookie);
+        long generation = Long.parseLong(deletionStatus().get("generation").asString());
+        UUID actionId = UUID.randomUUID();
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            entered.countDown();
+            if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new AssertionError("grant insertion was not released");
+            }
+            return call.callRealMethod();
+        }).when(grants).issue(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.nullable(Long.class),
+                org.mockito.ArgumentMatchers.any());
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var issued = pool.submit(() -> issueWorkspace(cookie, csrf, actionId, generation));
+            try {
+                assertThat(entered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                boolean lockHeld;
+                try (var connection = java.sql.DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                     var query = connection.prepareStatement(
+                             "SELECT epoch FROM workspace_state WHERE user_id = ? FOR UPDATE NOWAIT")) {
+                    connection.setAutoCommit(false);
+                    query.setObject(1, currentUser.userId());
+                    try (var rows = query.executeQuery()) {
+                        rows.next();
+                        lockHeld = false;
+                    } catch (java.sql.SQLException e) {
+                        lockHeld = "55P03".equals(e.getSQLState());
+                    } finally {
+                        connection.rollback();
+                    }
+                }
+                assertThat(lockHeld).isTrue();
+            } finally {
+                release.countDown();
+            }
+            String token = issued.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            ResponseEntity<String> accepted = deleteRaw(cookie, actionId, token);
+            assertThat(accepted.getStatusCode().value()).isEqualTo(202);
+            assertThat(grants.peek(token, currentUser.userId(), sessionId(cookie),
+                    "workspace_delete_all", currentUser.userId(), actionId)).isEmpty();
+            ResponseEntity<String> pendingIssue = issueWorkspaceRaw(cookie, csrf, generation + 1);
+            assertThat(pendingIssue.getStatusCode().value()).isEqualTo(409);
+            assertThat(json.readTree(pendingIssue.getBody()).get("code").asString())
+                    .isEqualTo("WORKSPACE_DELETION_PENDING");
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            org.mockito.Mockito.reset(grants);
+            restoreReady(generation);
+        }
     }
 
     @Test
