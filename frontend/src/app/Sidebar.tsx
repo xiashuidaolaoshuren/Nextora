@@ -134,6 +134,13 @@ export function Sidebar() {
             {t('shell.status.retry')}
           </button>
         ) : null}
+        <Link
+          to="/settings"
+          className="nav-item"
+          aria-current={sectionCurrent('settings') ? 'page' : undefined}
+        >
+          <span>{t('shell.nav.settings')}</span>
+        </Link>
       </div>
     </aside>
   )

@@ -1,0 +1,27 @@
+.settings-stack {
+  display: grid;
+  gap: var(--s5);
+}
+
+.settings-card {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+}
+
+.settings-card .card-title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.settings-card .btn[aria-disabled='true'] {
+  background: var(--hover);
+  color: var(--ink-faint);
+  cursor: progress;
+}
+
+@media (max-width: 900px) {
+  .sidebar-foot .nav-item {
+    justify-self: start;
+  }
+}

@@ -10,6 +10,7 @@ type ProviderDisclosure = {
 }
 
 export type IssueConfirmationInput =
+  | { purpose: 'workspace_delete_all'; actionId: string; intent: { generation: string } }
   | { purpose: 'job_remove'; resourceId: string; actionId: string; intent: Record<string, never> }
   | { purpose: 'cv_delete'; resourceId: string; actionId: string; intent: Record<string, never> }
   | {

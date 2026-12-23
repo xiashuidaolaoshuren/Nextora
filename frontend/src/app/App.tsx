@@ -9,6 +9,8 @@ import { JobDraftProvider } from '../features/jobs/JobDraftContext'
 import { JobDetailPage } from '../features/jobs/JobDetailPage'
 import { JobsPage } from '../features/jobs/JobsPage'
 import { ProfilePage } from '../features/profile/ProfilePage'
+import { SettingsPage } from '../features/workspace-data/SettingsPage'
+import { WorkspaceDeletionGate } from '../features/workspace-data/WorkspaceDeletionGate'
 import en from '../i18n/catalogs/en.json'
 import { formattingLocale, LOCALE_STORAGE_KEY, resolveLocale } from '../i18n/locale'
 import { messagesFor } from '../i18n/messages'
@@ -55,7 +57,7 @@ export function App() {
         <JobDraftProvider>
           <BrowserRouter>
             <Routes>
-              <Route element={<AppShell />}>
+              <Route element={<WorkspaceDeletionGate><AppShell /></WorkspaceDeletionGate>}>
                 <Route index element={<JobsPage />} />
                 <Route path="jobs" element={<JobsPage />} />
                 <Route path="jobs/:jobId" element={<JobDetailPage />} />
@@ -64,6 +66,7 @@ export function App() {
                 <Route path="evidence/*" element={<EvidencePage />} />
                 <Route path="cvs/*" element={<CVsPage />} />
                 <Route path="profile/*" element={<ProfilePage />} />
+                <Route path="settings" element={<SettingsPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>
             </Routes>

@@ -9,6 +9,7 @@
 @import "./matching.css";
 @import "./cvs.css";
 @import "./evidence.css";
+@import "./settings.css";
 
 /* Tailwind is installed for later feature work; its theme reads the same tokens. */
 @theme inline {

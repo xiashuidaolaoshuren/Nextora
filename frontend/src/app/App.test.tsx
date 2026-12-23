@@ -71,6 +71,16 @@ describe('document title and language', () => {
   })
 })
 
+describe('settings route', () => {
+  it('shows the Settings page and marks its footer link current', async () => {
+    renderAt('/settings')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+    const footer = screen.getByRole('link', { name: 'Settings' })
+    expect(footer).toHaveAttribute('href', '/settings')
+    expect(footer).toHaveAttribute('aria-current', 'page')
+  })
+})
+
 describe('focus after dismissing the disclosure', () => {
   it('moves focus to the page area', async () => {
     renderAt('/')
