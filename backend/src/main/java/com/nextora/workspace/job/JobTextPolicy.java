@@ -11,8 +11,10 @@ public final class JobTextPolicy {
     private static final Set<Integer> ZERO_WIDTH = Set.of(0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF);
 
     private static final List<Pattern> INSTRUCTION_PATTERNS = List.of(
-            Pattern.compile("ignore\s+previous\s+instructions", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE),
-            Pattern.compile("disregard\s+all\s+prior\s+instructions", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE),
+            // Escaped: in a Java string literal "\s" is a plain space, which would miss line breaks.
+            Pattern.compile(
+                    "\\b(?:ignore|disregard)\\s+(?:(?:all|any|the|of)\\s+)*(?:previous|prior|above|earlier|preceding)\\s+instructions\\b",
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE),
             Pattern.compile("忽略之前的指示"),
             Pattern.compile("忽略先前指示")
     );

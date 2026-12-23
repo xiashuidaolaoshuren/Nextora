@@ -138,6 +138,7 @@ function EligibilityItem({ row }: { row: EligibilityRowVm }) {
           <span className="profile-val">{profileTextOf(row, t, intl)}</span>
         </div>
       </div>
+      {row.state === 'unknown' ? <p className="muted small">{t('match.unknown.guess')}</p> : null}
       {row.reference ? <ReferenceLine reference={row.reference} /> : null}
       {row.answer ? <InPlaceAnswer answer={row.answer} /> : null}
     </li>

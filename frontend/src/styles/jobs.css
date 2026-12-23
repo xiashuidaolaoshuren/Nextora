@@ -390,8 +390,22 @@ dialog.dlg::backdrop {
 }
 
 @media (max-width: 1180px) {
+  /* minmax(0, 1fr): a single track must shrink to the screen, not grow to the widest unbroken word. */
   .job-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .job-layout > * {
+    min-width: 0;
+  }
+  /* The right-hand column is one track too, and card headers may wrap so the action drops below its title. */
+  .job-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .job-details > * {
+    min-width: 0;
+  }
+  .job-details .card-head {
+    flex-wrap: wrap;
   }
   .orig-pane {
     position: static;
@@ -428,3 +442,7 @@ mark.quote.is-hl{background:var(--hl);border-bottom:2px solid var(--hl-edge);box
 /* Ported from the approved prototype: the model action stacks its button above its disclosure. */
 .model-action{display:grid;gap:4px;justify-items:start}
 .model-action .btn .od-icon{--od-icon-size:15px}
+
+/* Text withheld from model input: marked, with a note that stays with the original text. */
+mark.excluded{background:var(--state-unknown-tint, #EEEBE6);color:inherit;border-bottom:1.5px dashed var(--ink-muted);border-radius:3px}
+.excluded-note{font-size:var(--fs-xs);color:var(--ink-muted);margin-top:var(--s3)}

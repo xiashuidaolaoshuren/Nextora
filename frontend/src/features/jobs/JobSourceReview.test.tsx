@@ -61,6 +61,17 @@ describe('showing a verified quote in the original text', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Showing quote for Poster type')
   })
 
+  it('returns focus to the quote control after Escape clears the highlight', async () => {
+    renderPage()
+    const button = await quoteButton()
+    fireEvent.click(button)
+    await waitFor(() => expect(document.querySelector('mark.quote.is-hl')).not.toBeNull())
+
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    await waitFor(() => expect(document.querySelector('mark.quote.is-hl')).toBeNull())
+    expect(button).toHaveFocus()
+  })
+
   it('clears the highlight on Escape', async () => {
     renderPage()
     fireEvent.click(await quoteButton())

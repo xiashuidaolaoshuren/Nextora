@@ -36,7 +36,7 @@ class SpaShellTest {
 
     @Test
     void shellServedForClientRoutes() {
-        for (String route : new String[]{"/", "/jobs/1", "/applications", "/evidence", "/cvs", "/profile"}) {
+        for (String route : new String[]{"/", "/jobs/1", "/applications", "/evidence", "/cvs", "/profile", "/settings"}) {
             var response = client().get().uri(route).retrieve().toEntity(String.class);
             assertThat(response.getStatusCode().value()).as(route).isEqualTo(200);
             assertThat(response.getHeaders().getContentType())

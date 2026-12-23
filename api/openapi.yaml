@@ -1484,7 +1484,7 @@ components:
       properties:
         state:
           type: string
-          enum: [not_run, current, stale, unable_to_assess]
+          enum: [not_run, current, stale, unable_to_assess, missing_inputs]
     FitInputRevision:
       type: object
       additionalProperties: false

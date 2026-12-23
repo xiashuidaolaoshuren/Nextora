@@ -187,3 +187,56 @@ describe('JobsPage failure', () => {
     expect(attempts).toBe(2)
   })
 })
+
+describe('JobsPage evidence fit and poster', () => {
+  const fitWith = (id: string, state: string) =>
+    summary({
+      id,
+      title: `Job ${id}`,
+      eligibilitySummary: { conflictCount: 0, unknownCount: 0, rulesVersion: 'v1', assessmentDate: '2026-11-20' },
+      fitSummary: { state },
+    })
+
+  it('shows the Evidence fit state of each Job from the list summary', async () => {
+    const api = installMockApi()
+    api.on('GET', '/jobs', () => ({
+      body: [fitWith('a', 'not_run'), fitWith('b', 'current'), fitWith('c', 'stale'), fitWith('d', 'unable_to_assess')],
+    }))
+
+    renderAt(<JobsPage />)
+
+    const table = await screen.findByRole('table', { name: 'Jobs' })
+    expect(within(table).getByRole('columnheader', { name: 'Evidence fit' })).toBeInTheDocument()
+    expect(within(table).getByText('Not run')).toBeInTheDocument()
+    expect(within(table).getByText('Current')).toBeInTheDocument()
+    expect(within(table).getByText('Stale')).toBeInTheDocument()
+    expect(within(table).getByText('Unable to assess')).toBeInTheDocument()
+  })
+
+  it('says Not ready, not Unable to assess, when a Job has nothing to compare yet', async () => {
+    const api = installMockApi()
+    api.on('GET', '/jobs', () => ({ body: [fitWith('a', 'missing_inputs')] }))
+
+    renderAt(<JobsPage />)
+
+    const table = await screen.findByRole('table', { name: 'Jobs' })
+    expect(within(table).getByText('Not ready')).toBeInTheDocument()
+    expect(within(table).queryByText('Unable to assess')).not.toBeInTheDocument()
+  })
+
+  it('shows the poster under the company only when the poster is a different party', async () => {
+    const api = installMockApi()
+    api.on('GET', '/jobs', () => ({
+      body: [
+        summary({ id: 'a', title: 'Analyst', hiringCompany: 'Acme', posterName: 'Talent Co' }),
+        summary({ id: 'b', title: 'Clerk', hiringCompany: 'Beta', posterName: 'Beta' }),
+      ],
+    }))
+
+    renderAt(<JobsPage />)
+
+    const table = await screen.findByRole('table', { name: 'Jobs' })
+    expect(within(table).getByText('Posted by Talent Co')).toBeInTheDocument()
+    expect(within(table).queryByText('Posted by Beta')).not.toBeInTheDocument()
+  })
+})

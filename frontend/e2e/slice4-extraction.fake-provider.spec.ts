@@ -77,6 +77,8 @@ test('a mixed-language Job is extracted on request, quotes lead to the original 
   await expect(highlighted).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.locator('mark.quote.is-hl')).toHaveCount(0)
+  // Focus goes back to the quote control, so the next Tab stays in the field.
+  await expect(title.getByRole('button', { name: 'Show Title quote in the original text' })).toBeFocused()
 
   // 4. A quote that is not verbatim in the ad is shown as not found, with no quote button and no highlight.
   const employment = page.locator('#field-employmentType')

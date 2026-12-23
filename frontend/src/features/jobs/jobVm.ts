@@ -1,4 +1,5 @@
 import type { components } from '../../api/schema'
+import type { FitStateVm } from '../matching/fitVm'
 
 export type JobSummary = components['schemas']['JobSummary']
 export type Job = components['schemas']['Job']
@@ -14,6 +15,8 @@ export interface JobRowVm {
   deadline: string | null
   status: string
   eligibility: { conflictCount: number; unknownCount: number; assessmentDate: string } | null
+  // The list shows the stored fit state only; a check is never started from the list.
+  fit: FitStateVm | null
 }
 
 export interface JobRequirementVm {
@@ -90,7 +93,21 @@ export function toJobRowVm(job: JobSummary): JobRowVm {
     deadline: job.deadline ?? null,
     status: job.status,
     eligibility: eligibilityOf(job),
+    fit: fitOf(job),
   }
+}
+
+const FIT_STATES: Record<string, FitStateVm> = {
+  not_run: 'notRun',
+  current: 'current',
+  stale: 'stale',
+  unable_to_assess: 'unable',
+  missing_inputs: 'missingInputs',
+}
+
+function fitOf(job: JobSummary): JobRowVm['fit'] {
+  const state = (job as JobSummary & { fitSummary?: { state: string } }).fitSummary?.state
+  return state === undefined ? null : (FIT_STATES[state] ?? null)
 }
 
 // Counts from the server's list summary. Absent on older responses, so the cell then shows nothing.

@@ -385,6 +385,32 @@ describe('JobDetailPage assessment panels', () => {
   })
 })
 
+describe('JobDetailPage unknown wording', () => {
+  it('says we will not guess on an Unknown check, and not on a passing one', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: missingWorkPermission }))
+
+    renderJob()
+
+    await screen.findByText('Advisory. Not legal advice or a hiring decision.')
+    const eligibility = screen.getByRole('region', { name: 'Eligibility' })
+    expect(within(eligibility).getByText("We won't guess.")).toBeInTheDocument()
+  })
+
+  it('does not say we will not guess when the check passes', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ rawText: 'Line' }) }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: passingWorkPermission }))
+
+    renderJob()
+
+    await screen.findByText('Advisory. Not legal advice or a hiring decision.')
+    const eligibility = screen.getByRole('region', { name: 'Eligibility' })
+    expect(within(eligibility).queryByText("We won't guess.")).not.toBeInTheDocument()
+  })
+})
+
 describe('JobDetailPage original text', () => {
   it('shows the saved original text line for line, with no markup interpreted', async () => {
     const api = installMockApi()

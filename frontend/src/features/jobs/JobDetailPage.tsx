@@ -80,7 +80,10 @@ export function JobDetailPage() {
           aria-labelledby="orig-h"
           onKeyDown={(event: KeyboardEvent) => {
             if (event.key === 'Escape' && highlight !== null) {
+              const field = highlight
               setHighlight(null)
+              // The highlight is cleared, and focus returns to the quote control that showed it.
+              document.querySelector<HTMLElement>(`#field-${field} .quote-btn`)?.focus()
             }
           }}
         >
@@ -91,7 +94,12 @@ export function JobDetailPage() {
             {originalLines === null || job.data.rawText == null ? (
               <p className="muted">{t('job.original.empty')}</p>
             ) : (
-              <OriginalText rawText={job.data.rawText} reviews={job.data.reviews ?? []} highlight={highlight} />
+              <OriginalText
+                rawText={job.data.rawText}
+                reviews={job.data.reviews ?? []}
+                highlight={highlight}
+                sanitizations={job.data.sanitizations ?? []}
+              />
             )}
           </div>
           <p className="sr-only" role="status">

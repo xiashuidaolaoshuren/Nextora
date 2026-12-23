@@ -21,6 +21,7 @@ test('client routes reload as the shell, not a 404', async ({ page }) => {
     ['/evidence', 'Evidence'],
     ['/cvs', 'CVs'],
     ['/profile', 'Profile'],
+    ['/settings', 'Settings'],
   ] as const) {
     const response = await page.goto(path)
     expect(response?.status(), path).toBe(200)
@@ -113,6 +114,25 @@ test('on phones the sidebar sits directly above the page with no empty band', as
   })
   expect(gap).toBeGreaterThanOrEqual(0)
   expect(gap).toBeLessThanOrEqual(16)
+})
+
+test('a Job page with long CJK text does not scroll sideways at 320 px', async ({ page, request }) => {
+  const long = '這是一段很長的中文描述，用來檢查在窄視窗下文字是否能夠正常換行而不會令版面溢出。'.repeat(12)
+  const created = await request.post('/api/v1/jobs', {
+    data: { rawText: `Analyst role\n${long}\nSQL required.`, fields: { title: 'Narrow CJK check' } },
+  })
+  expect(created.ok()).toBeTruthy()
+  const { job } = (await created.json()) as { job: { id: string } }
+  await page.setViewportSize({ width: 320, height: 800 })
+  for (const path of [`/jobs/${job.id}`, `/jobs/${job.id}?locale=en-XA`]) {
+    await page.goto(path)
+    await dismissDisclosureIfShown(page)
+    await expect(page.getByRole('heading', { level: 1, name: 'Narrow CJK check' })).toBeVisible()
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow, path).toBeLessThanOrEqual(0)
+  }
 })
 
 test('no horizontal overflow and an empty bottom-right corner', async ({ page }) => {

@@ -1026,6 +1026,15 @@ class EvidenceFitApiTest {
         assertThat(listFitState(cookie, jobId)).isEqualTo("stale");
     }
 
+    @Test
+    void listSummaryNamesMissingInputsWhenThereIsNothingToCompare() throws Exception {
+        UUID noRequirements = UUID.fromString(createJob("No requirements here.", List.of()).get("id").asText());
+        String cookie = interaction();
+
+        assertThat(fit(cookie, noRequirements).get("state").asText()).isEqualTo("unable_to_assess");
+        assertThat(listFitState(cookie, noRequirements)).isEqualTo("missing_inputs");
+    }
+
     private String listFitState(String cookie, UUID jobId) throws Exception {
         JsonNode jobs = json.readTree(client().get().uri("/api/v1/jobs")
                 .header(HttpHeaders.COOKIE, cookie).retrieve().toEntity(String.class).getBody());

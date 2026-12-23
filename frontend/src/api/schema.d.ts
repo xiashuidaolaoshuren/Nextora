@@ -690,7 +690,7 @@ export interface components {
         };
         FitSummary: {
             /** @enum {string} */
-            state: "not_run" | "current" | "stale" | "unable_to_assess";
+            state: "not_run" | "current" | "stale" | "unable_to_assess" | "missing_inputs";
         };
         FitInputRevision: {
             /** Format: int64 */
