@@ -10,7 +10,7 @@ export type EligibilityState = 'pass' | 'conflict' | 'unknown'
 
 export type JobSays =
   | { kind: 'quote'; text: string }
-  | { kind: 'proposal'; text: string; quoteStatus: string }
+  | { kind: 'proposal'; text: string; quoteStatus: string; reviewId: string }
   | { kind: 'condition'; condition: ConditionSummary }
   | { kind: 'notStated' }
 
@@ -333,7 +333,7 @@ function jobSaysOf(check: EligibilityCheck, job: Job): JobSays {
     if (review) {
       const proposal = review.proposal as { text?: unknown } | null | undefined
       const text = review.quote ?? (typeof proposal?.text === 'string' ? proposal.text : '')
-      return { kind: 'proposal', text, quoteStatus: review.quoteStatus }
+      return { kind: 'proposal', text, quoteStatus: review.quoteStatus, reviewId: review.itemId ?? check.conditionId }
     }
   }
   return { kind: 'notStated' }

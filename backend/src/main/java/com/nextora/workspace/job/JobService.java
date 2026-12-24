@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.nextora.workspace.job.JobDtos.*;
@@ -141,12 +142,12 @@ public class JobService {
             long revision = current.requirementsRevision();
             if (request.requirements().isDefined()) {
                 origins.put("requirements", editedOrigin(previousOrigins.get("requirements")));
-                removeReview(reviews, legacy, "requirements");
+                removeResolvedListReviews(reviews, legacy, "requirements");
                 revision = applyRequirementsPatch(userId, jobId, request.requirements(), revision);
             }
             if (request.languageRequirements().isDefined()) {
                 origins.put("languageRequirements", editedOrigin(previousOrigins.get("languageRequirements")));
-                removeReview(reviews, legacy, "languageRequirements");
+                removeResolvedListReviews(reviews, legacy, "languageRequirements");
                 repository.deleteLanguageRequirements(userId, jobId);
                 if (request.languageRequirements().value() != null) {
                     repository.insertLanguageBatch(userId, jobId, request.languageRequirements().value());
@@ -154,7 +155,7 @@ public class JobService {
             }
             if (request.workRightsRestrictions().isDefined()) {
                 origins.put("workRightsRestrictions", editedOrigin(previousOrigins.get("workRightsRestrictions")));
-                removeReview(reviews, legacy, "workRightsRestrictions");
+                removeResolvedListReviews(reviews, legacy, "workRightsRestrictions");
                 repository.deleteWorkRightsRestrictions(userId, jobId);
                 if (request.workRightsRestrictions().value() != null) {
                     repository.insertWorkRightsBatch(userId, jobId, request.workRightsRestrictions().value());
@@ -162,7 +163,7 @@ public class JobService {
             }
             if (request.graduationConditions().isDefined()) {
                 origins.put("graduationConditions", editedOrigin(previousOrigins.get("graduationConditions")));
-                removeReview(reviews, legacy, "graduationConditions");
+                removeResolvedListReviews(reviews, legacy, "graduationConditions");
                 repository.deleteGraduationConditions(userId, jobId);
                 if (request.graduationConditions().value() != null) {
                     repository.insertGraduationBatch(userId, jobId, request.graduationConditions().value());
@@ -170,11 +171,17 @@ public class JobService {
             }
             if (request.experienceCaps().isDefined()) {
                 origins.put("experienceCaps", editedOrigin(previousOrigins.get("experienceCaps")));
-                removeReview(reviews, legacy, "experienceCaps");
+                removeResolvedListReviews(reviews, legacy, "experienceCaps");
                 repository.deleteExperienceCaps(userId, jobId);
                 if (request.experienceCaps().value() != null) {
                     repository.insertExperienceCapBatch(userId, jobId, request.experienceCaps().value());
                 }
+            }
+            if (request.dismissReviewIds().isDefined() && request.dismissReviewIds().value() != null) {
+                Set<UUID> dismiss = Set.copyOf(request.dismissReviewIds().value());
+                reviews.removeIf(review -> "needs_review".equals(review.reviewState())
+                        && review.itemId() != null
+                        && dismiss.contains(review.itemId()));
             }
             int updated = repository.updateScalarsAndOrigins(
                     userId,
@@ -334,8 +341,12 @@ public class JobService {
         legacy.remove(key);
     }
 
-    private static void removeReview(List<JobReviewView> reviews, List<String> legacy, String key) {
-        reviews.removeIf(review -> key.equals(review.field()));
+    private static void removeResolvedListReviews(List<JobReviewView> reviews, List<String> legacy, String key) {
+        // Accepted reviews point at replaced list row IDs, and null-itemId reviews represent list-level
+        // legacy ambiguity; individual pending suggestions (needs_review with itemId != null) survive
+        // until explicitly dismissed via dismissReviewIds.
+        reviews.removeIf(review -> key.equals(review.field())
+                && (!"needs_review".equals(review.reviewState()) || review.itemId() == null));
         legacy.remove(key);
     }
 

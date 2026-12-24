@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { useIntl } from 'react-intl'
 import { useT } from '../../i18n/useT'
+import { formatPartialDate } from '../common/dates'
 import type { MessageId } from '../../i18n/messages'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import type { ProblemBody } from '../../api/problem'
@@ -17,6 +19,7 @@ const STATUS_LABEL: Record<EvidenceVm['status'], MessageId> = {
 // One Evidence Item. Provenance is shown beside the status so a suggestion always says where it came from.
 export function EvidenceCard({ item, onReviewing }: { item: EvidenceVm; onReviewing: () => void }) {
   const t = useT()
+  const intl = useIntl()
   const review = useReviewEvidence(item.id)
   const patch = usePatchEvidence(item.id)
   const [editing, setEditing] = useState(false)
@@ -43,6 +46,21 @@ export function EvidenceCard({ item, onReviewing }: { item: EvidenceVm; onReview
       source = t('evidence.source.deletedCv')
       break
   }
+
+  const start = item.startDate ? formatPartialDate(item.startDate, intl.locale) : null
+  const end = item.endDate ? formatPartialDate(item.endDate, intl.locale) : null
+  const dates =
+    start && end
+      ? t('evidence.dates.range', { start, end })
+      : start
+        ? t('evidence.dates.from', { start })
+        : end
+          ? t('evidence.dates.until', { end })
+          : null
+  const meta =
+    item.organization && dates
+      ? t('evidence.meta.orgAndDates', { organization: item.organization, dates })
+      : (item.organization ?? dates)
 
   // Confirming with no edits sends no edits field, so the server keeps the Item exactly as it was.
   function confirm(edits?: EvidenceEdits) {
@@ -82,6 +100,7 @@ export function EvidenceCard({ item, onReviewing }: { item: EvidenceVm; onReview
       ) : (
         <>
           <h4>{item.title}</h4>
+          {meta ? <p className="ev-meta muted small">{meta}</p> : null}
           <p className="ev-detail">{item.description}</p>
         </>
       )}

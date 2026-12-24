@@ -6,6 +6,7 @@ import { ErrorNotice } from '../../ui/ErrorNotice'
 import { CloseIcon } from '../../ui/icons'
 import type { Job } from './jobVm'
 import { ExperienceEditor, GraduationEditor, WorkRightsEditor } from './ConditionEditors'
+import { PendingListReviews } from './PendingListReviews'
 import { useJobPatch } from './useJobPatch'
 
 const LANGUAGE_LEVELS = ['basic', 'conversational', 'proficient', 'fluent'] as const
@@ -204,6 +205,7 @@ export function RequirementsEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
+        <PendingListReviews job={job} field="requirements" />
         <div className="field">
           <div className="req-add">
             <input
@@ -314,6 +316,7 @@ export function RequirementsEditor({ job }: { job: Job }) {
             )
           })}
         </ul>
+        <PendingListReviews job={job} field="languageRequirements" />
         <div className="req-add">
           <input
             className="input"

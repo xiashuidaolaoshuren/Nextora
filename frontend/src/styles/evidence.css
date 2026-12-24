@@ -61,6 +61,11 @@
   color: var(--ink-muted);
 }
 
+.ev-card .ev-meta {
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
 .ev-cluster {
   --od-gap: 6px;
 }

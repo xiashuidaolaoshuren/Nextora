@@ -48,4 +48,67 @@ class TaskContractTest {
     void validEmptyMappingIsStructurallyUsable() {
         assertThat(templates.decode("map_requirements", "{\"mappings\":[]}", FitDraft.class).mappings()).isEmpty();
     }
+
+    private static String quoted(String value) {
+        return value == null ? "null" : "{\"value\":\"" + value + "\",\"quote\":\"source quote\"}";
+    }
+
+    private static String extraction(String posterType, String workMode, String deadline,
+                                     String employmentType, String experienceLevel) {
+        return """
+                {"title":null,"hiringCompany":null,"posterName":null,"posterType":%s,
+                 "district":null,"workMode":%s,"salaryMinHkdMonthly":null,"salaryMaxHkdMonthly":null,
+                 "deadline":%s,"employmentType":%s,"experienceLevel":%s,"conditions":[],"requirements":[]}
+                """.formatted(quoted(posterType), quoted(workMode), quoted(deadline),
+                quoted(employmentType), quoted(experienceLevel));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"recruiter", "employer", "unknown"})
+    void extractionSchemaAcceptsCanonicalPosterTypes(String code) {
+        var draft = templates.decode("extract_job", extraction(code, "hybrid", "2027-01-15", "full_time", "entry"),
+                ExtractionDraft.class);
+        assertThat(draft.posterType()).isEqualTo(new ExtractionDraft.Quoted<>(code, "source quote"));
+    }
+
+    @Test
+    void extractionSchemaAcceptsCanonicalCodesAndIsoDates() {
+        var draft = templates.decode("extract_job",
+                extraction("recruiter", "hybrid", "2027-01-15", "full_time", "entry"), ExtractionDraft.class);
+        assertThat(draft.posterType().value()).isEqualTo("recruiter");
+        assertThat(draft.workMode().value()).isEqualTo("hybrid");
+        assertThat(draft.deadline().value()).isEqualTo("2027-01-15");
+        assertThat(draft.employmentType().value()).isEqualTo("full_time");
+        assertThat(draft.experienceLevel().value()).isEqualTo("entry");
+        for (String workMode : new String[]{"onsite", "remote"}) {
+            assertThat(templates.decode("extract_job", extraction(null, workMode, null, null, null),
+                    ExtractionDraft.class).workMode().value()).isEqualTo(workMode);
+        }
+        for (String type : new String[]{"part_time", "contract", "temporary", "internship"}) {
+            assertThat(templates.decode("extract_job", extraction(null, null, null, type, null),
+                    ExtractionDraft.class).employmentType().value()).isEqualTo(type);
+        }
+        for (String level : new String[]{"junior", "mid", "senior", "lead"}) {
+            assertThat(templates.decode("extract_job", extraction(null, null, null, null, level),
+                    ExtractionDraft.class).experienceLevel().value()).isEqualTo(level);
+        }
+        assertThat(templates.decode("extract_job", extraction(null, null, null, null, null),
+                ExtractionDraft.class).experienceLevel()).isNull();
+    }
+
+    @Test
+    void extractionSchemaRejectsFreeTextLabelsForClosedCodes() {
+        assertThatThrownBy(() -> templates.decode("extract_job",
+                extraction("Recruitment agency", null, null, null, null), ExtractionDraft.class))
+                .isInstanceOf(TaskTemplates.InvalidReply.class);
+        assertThatThrownBy(() -> templates.decode("extract_job",
+                extraction(null, "Hybrid", null, null, null), ExtractionDraft.class))
+                .isInstanceOf(TaskTemplates.InvalidReply.class);
+        assertThatThrownBy(() -> templates.decode("extract_job",
+                extraction(null, null, null, "Full-time", null), ExtractionDraft.class))
+                .isInstanceOf(TaskTemplates.InvalidReply.class);
+        assertThatThrownBy(() -> templates.decode("extract_job",
+                extraction(null, null, null, null, "Graduate"), ExtractionDraft.class))
+                .isInstanceOf(TaskTemplates.InvalidReply.class);
+    }
 }

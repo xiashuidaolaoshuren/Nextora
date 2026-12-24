@@ -1277,6 +1277,12 @@ components:
                 type: string
               priority:
                 type: string
+        dismissReviewIds:
+          type: array
+          description: Pending review itemIds to dismiss explicitly without disturbing other pending suggestions.
+          items:
+            type: string
+            format: uuid
     LanguageRequirementInput:
       type: object
       required:

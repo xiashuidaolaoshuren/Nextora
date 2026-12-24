@@ -327,6 +327,31 @@ class JobIntakeTest {
     }
 
     @Test
+    void patchRejectsMalformedDismissReviewIdsWithoutChangingTheJob() throws Exception {
+        String c = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"fields\":{\"title\":\"Original\"}}").retrieve().toEntity(String.class).getBody();
+        UUID id = UUID.fromString(objectMapper.readTree(c).get("job").get("id").asString());
+
+        assertThatThrownBy(() -> client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON)
+                .body("{\"fields\":{\"title\":\"Changed\"},\"dismissReviewIds\":[\"nope\"]}")
+                .retrieve().toEntity(String.class))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> {
+                    var r = (RestClientResponseException) ex;
+                    assertThat(r.getStatusCode().value()).isEqualTo(400);
+                    assertThat(r.getResponseBodyAsString()).contains("VALIDATION_FAILED").contains("dismissReviewIds[0]");
+                });
+        assertThatThrownBy(() -> client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON)
+                .body("{\"dismissReviewIds\":[123]}")
+                .retrieve().toEntity(String.class))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> assertThat(((RestClientResponseException) ex).getStatusCode().value()).isEqualTo(400));
+
+        String g = client().get().uri("/api/v1/jobs/" + id).retrieve().toEntity(String.class).getBody();
+        assertThat(objectMapper.readTree(g).get("title").asString()).isEqualTo("Original");
+    }
+
+    @Test
     void referenceEventRoundTripsOnGraduationCondition() throws Exception {
         String create =
                 """

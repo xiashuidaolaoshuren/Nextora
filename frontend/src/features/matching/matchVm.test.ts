@@ -269,6 +269,45 @@ describe('toMatchVm Job quotes', () => {
     })
   })
 
+  it('keeps the pending review itemId on a proposal so the row can be dismissed', () => {
+    const reviewId = '55555555-5555-4555-8555-555555555555'
+    const pendingJob = {
+      ...job,
+      workRightsRestrictions: [],
+      reviews: [
+        {
+          field: 'workRightsRestrictions',
+          origin: 'extracted',
+          reviewState: 'needs_review',
+          quoteStatus: 'verified',
+          quote: 'Valid HKID required.',
+          reasonCode: 'QUOTE_MISMATCHES_CONDITION',
+          itemId: reviewId,
+          proposal: { kind: 'work_rights', text: 'Work permission' },
+        },
+      ],
+    } as unknown as Job
+    const pendingMatch = {
+      ...match,
+      eligibility: [
+        {
+          dimension: 'work_rights',
+          status: 'unknown',
+          reasonCode: 'QUOTE_MISMATCHES_CONDITION',
+          conditionId: reviewId,
+          sourceOrigin: 'extracted',
+          quoteStatus: 'verified',
+        },
+      ],
+    } as unknown as MatchView
+    expect(toMatchVm(pendingMatch, pendingJob).eligibility[0].jobSays).toEqual({
+      kind: 'proposal',
+      text: 'Valid HKID required.',
+      quoteStatus: 'verified',
+      reviewId,
+    })
+  })
+
   it('does not borrow another condition quote when the ID is unmatched', () => {
     const stale = {
       ...match,

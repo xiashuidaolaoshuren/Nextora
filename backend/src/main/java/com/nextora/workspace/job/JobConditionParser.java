@@ -33,10 +33,23 @@ public final class JobConditionParser {
             "offer visa sponsorship", "offer sponsorship");
     private static final List<String> SPONSORSHIP_OFFERED_ZH = List.of(
             "提供工作簽證", "可提供簽證", "協助申請簽證");
+    private static final Pattern PERMANENT_RESIDENCY_EN = Pattern.compile(
+            "\\bhong kong permanent residents?\\s+(?:only|required)\\b|"
+                    + "\\b(?:must|required to|needs? to)\\s+be\\s+(?:a\\s+)?hong kong permanent residents?\\b|"
+                    + "\\b(?:open\\s+)?(?:only|limited|restricted)\\s+(?:to\\s+)?hong kong permanent residents?\\b|"
+                    + "\\b(?:must|required to)\\s+be\\s+(?:a\\s+)?permanent residents?\\s+of\\s+hong kong\\b|"
+                    + "\\bpermanent residents?\\s+of\\s+hong kong\\s+(?:only|required)\\b");
+    private static final Pattern SPONSORSHIP_NEGATED_PREFIX = Pattern.compile(
+            "\\b(?:do not|don't|does not|doesn't|will not|won't|cannot|can't|unable to|not able to|not|no|without|never)"
+                    + "\\s+(?:currently\\s+|be\\s+able\\s+to\\s+)?$");
     private static final Pattern SPONSORSHIP_REFUSED = Pattern.compile(
             "(?:\\b(?:do not|don't|does not|doesn't|will not|won't|cannot|can't|unable to|not able to)\\s+"
                     + "(?:provide\\s+|offer\\s+)?(?:visa\\s+|work\\s+visa\\s+|employment\\s+visa\\s+)?sponsor)|"
                     + "\\b(?:no|without|not any)\\s+(?:visa\\s+|work\\s+visa\\s+)?sponsorship|"
+                    + "\\b(?:visa\\s+|work\\s+visa\\s+|employment\\s+visa\\s+)?sponsorship\\s+(?:is|are|would\\s+be)\\s+"
+                    + "(?:not\\s+(?:available|provided|offered|given|possible)|unavailable)\\b|"
+                    + "\\b(?:visa\\s+|work\\s+visa\\s+|employment\\s+visa\\s+)?sponsorship\\s+will\\s+not\\s+be\\s+"
+                    + "(?:provided|offered|available|given|possible)\\b|"
                     + "\\bnot\\s+(?:a\\s+)?(?:sponsor|sponsoring)\\b");
     private static final Pattern EN_MONTHS = Pattern.compile("(\\d+)\\s*months?");
     private static final Pattern EN_YEARS = Pattern.compile("(\\d+)\\s*years?");
@@ -75,8 +88,7 @@ public final class JobConditionParser {
         if (offersSponsorship(q, lower)) return rejected("QUOTE_CONTRADICTS_CONDITION");
         boolean refused = refusesSponsorship(q, lower);
         String recognized = null;
-        if (hasAny(lower, "hong kong permanent resident required", "hong kong permanent residents only",
-                "must be a hong kong permanent resident") || q.contains("必須為香港永久性居民") || q.contains("只限香港永久性居民")) {
+        if (requiresPermanentResidency(q, lower)) {
             recognized = "permanent_residency";
         } else if (requiresWorkPermission(q, lower)) {
             recognized = "work_permission";
@@ -96,8 +108,27 @@ public final class JobConditionParser {
         return new Parsed(new WorkRights(recognized), null);
     }
 
+    private static boolean requiresPermanentResidency(String q, String lower) {
+        if (hasAny(lower, "need not", "needs not", "do not need", "does not need", "don't need", "doesn't need",
+                "not required", "not necessary", "non-permanent", "without permanent",
+                "not only", "not limited", "not restricted", "not open")
+                || hasAny(q, "毋須", "毋须", "無須", "无须", "无需", "不必", "非香港永久", "不須為", "不需要")) {
+            return false;
+        }
+        if (PERMANENT_RESIDENCY_EN.matcher(lower).find()) return true;
+        return hasAny(q, "必須為香港永久性居民", "须为香港永久性居民", "必须为香港永久性居民",
+                "須為香港永久性居民", "只限香港永久性居民", "僅限香港永久性居民", "仅限香港永久性居民");
+    }
+
     private static boolean offersSponsorship(String q, String lower) {
-        if (SPONSORSHIP_OFFERED_EN.stream().anyMatch(lower::contains)) return true;
+        String normalized = lower.replace('\u2019', '\'');
+        for (String marker : SPONSORSHIP_OFFERED_EN) {
+            int at = normalized.indexOf(marker);
+            while (at >= 0) {
+                if (!SPONSORSHIP_NEGATED_PREFIX.matcher(normalized.substring(0, at)).find()) return true;
+                at = normalized.indexOf(marker, at + 1);
+            }
+        }
         for (String marker : SPONSORSHIP_OFFERED_ZH) {
             int at = q.indexOf(marker);
             while (at >= 0) {
@@ -111,7 +142,9 @@ public final class JobConditionParser {
     private static boolean refusesSponsorship(String q, String lower) {
         if (SPONSORSHIP_REFUSED.matcher(lower.replace('\u2019', '\'')).find()) return true;
         return q.contains("不提供工作簽證") || q.contains("不提供簽證")
-                || q.contains("不提供工作签证") || q.contains("現時及將來均不提供簽證")
+                || q.contains("不提供工作签证") || q.contains("不提供签证")
+                || q.contains("無簽證贊助") || q.contains("无签证赞助")
+                || q.contains("現時及將來均不提供簽證")
                 || q.contains("现在和将来都不提供签证");
     }
 
@@ -134,7 +167,12 @@ public final class JobConditionParser {
     private static String workRightsClaim(String claim, String lower) {
         if (lower.contains("permanent resid")) return "permanent_residency";
         if (lower.contains("now or in the future")) return "no_sponsorship_now_or_future";
-        if (lower.contains("sponsorship")) return "sponsorship_to_start";
+        if (lower.contains("sponsorship")) {
+            boolean future = hasAny(lower, "future", "later", "將來", "未來", "未来");
+            boolean present = hasAny(lower, "now", "present", "current", "現時", "目前", "現在", "现在");
+            if (future && present) return "no_sponsorship_now_or_future";
+            return "sponsorship_to_start";
+        }
         if (lower.contains("work permission") || lower.contains("legally permitted") || lower.contains("right to work")) return "work_permission";
         return null;
     }

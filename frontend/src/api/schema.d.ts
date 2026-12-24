@@ -611,6 +611,8 @@ export interface components {
                 text: string;
                 priority: string;
             }[] | null;
+            /** @description Pending review itemIds to dismiss explicitly without disturbing other pending suggestions. */
+            dismissReviewIds?: string[];
         };
         LanguageRequirementInput: {
             language: string;

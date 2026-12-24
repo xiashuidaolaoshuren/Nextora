@@ -5,6 +5,7 @@ import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { CloseIcon } from '../../ui/icons'
 import type { Job } from './jobVm'
+import { PendingListReviews } from './PendingListReviews'
 import { useJobPatch } from './useJobPatch'
 
 const WORK_RIGHTS_KINDS = [
@@ -206,6 +207,7 @@ export function WorkRightsEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
+        <PendingListReviews job={job} field="workRightsRestrictions" />
         <div className="req-add">
           <select
             className="select"
@@ -622,6 +624,7 @@ export function GraduationEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
+        <PendingListReviews job={job} field="graduationConditions" />
         {editingId === null ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
             {fields(addDraft, setAddDraft)}
@@ -837,6 +840,7 @@ export function ExperienceEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
+        <PendingListReviews job={job} field="experienceCaps" />
         {editingId === null ? (
           <div className="req-add">
             <input

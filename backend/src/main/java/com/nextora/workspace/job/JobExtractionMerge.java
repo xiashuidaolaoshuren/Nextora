@@ -136,7 +136,8 @@ final class JobExtractionMerge {
         for (int index = 0; index < reviews.size(); index++) {
             JobReviewView review = reviews.get(index);
             if (review.itemId() == null && LIST_KEYS.contains(review.field())
-                    && review.proposal() instanceof Map<?, ?> proposal && proposal.containsKey("kind")) {
+                    && review.proposal() instanceof Map<?, ?> proposal
+                    && (proposal.containsKey("kind") || proposal.containsKey("text"))) {
                 UUID synthetic = UUID.nameUUIDFromBytes((current.id() + ":" + review.field() + ":" + index)
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 reviews.set(index, new JobReviewView(review.field(), review.origin(), review.reviewState(),
@@ -211,19 +212,29 @@ final class JobExtractionMerge {
                         || quote.contains("僱主") || quote.contains("雇主");
                 case "recruiter" -> lower.contains("recruit") || lower.contains("agency")
                         || lower.contains("headhunter") || lower.contains("staffing")
+                        || lower.contains("on behalf of")
                         || quote.contains("招聘機構") || quote.contains("招聘机构")
                         || quote.contains("獵頭") || quote.contains("猎头")
                         || quote.contains("人才顧問") || quote.contains("人才顾问")
-                        || quote.contains("人力資源顧問") || quote.contains("人力资源顾问");
+                        || quote.contains("人力資源顧問") || quote.contains("人力资源顾问")
+                        || quote.contains("代客戶") || quote.contains("代客户");
                 case "unknown" -> lower.contains("unknown");
                 default -> false;
             };
         }
         if ("workMode".equals(key)) {
             return switch (String.valueOf(value)) {
-                case "onsite" -> lower.contains("onsite") || lower.contains("on-site") || lower.contains("office");
-                case "hybrid" -> lower.contains("hybrid");
-                case "remote" -> lower.contains("remote") || lower.contains("work from home");
+                case "onsite" -> lower.contains("onsite") || lower.contains("on-site") || lower.contains("office")
+                        || lower.contains("in-person")
+                        || quote.contains("現場") || quote.contains("现场")
+                        || quote.contains("實體") || quote.contains("实体")
+                        || quote.contains("辦公室") || quote.contains("办公室");
+                case "hybrid" -> lower.contains("hybrid") || quote.contains("混合");
+                case "remote" -> lower.contains("remote") || lower.contains("work from home")
+                        || lower.contains("wfh")
+                        || quote.contains("遙距") || quote.contains("遥距")
+                        || quote.contains("遠程") || quote.contains("远程")
+                        || quote.contains("在家工作");
                 default -> false;
             };
         }
@@ -242,7 +253,24 @@ final class JobExtractionMerge {
                 default -> false;
             };
         }
-        if ("experienceLevel".equals(key)) return lower.contains(String.valueOf(value));
+        if ("experienceLevel".equals(key)) {
+            return switch (String.valueOf(value)) {
+                case "entry" -> lower.contains("entry") || lower.contains("graduate")
+                        || quote.contains("應屆") || quote.contains("应届")
+                        || quote.contains("見習") || quote.contains("见习")
+                        || quote.contains("入門") || quote.contains("入门");
+                case "junior" -> lower.contains("junior")
+                        || quote.contains("初級") || quote.contains("初级");
+                case "mid" -> lower.contains("mid")
+                        || quote.contains("中級") || quote.contains("中级");
+                case "senior" -> lower.contains("senior")
+                        || quote.contains("資深") || quote.contains("资深")
+                        || quote.contains("高級") || quote.contains("高级");
+                case "lead" -> lower.contains("lead")
+                        || quote.contains("主管") || quote.contains("首席");
+                default -> false;
+            };
+        }
         if ("deadline".equals(key)) {
             try {
                 return LocalDate.parse(String.valueOf(value)).equals(JobConditionParser.uniqueExplicitDate(quote));

@@ -1,9 +1,11 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
+import { useIntl, type IntlShape } from 'react-intl'
 import { fieldErrorMessageId, type ProblemBody } from '../../api/problem'
 import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { DeadlineCell } from '../applications/DeadlineCell'
+import { formatDate } from '../common/dates'
 import type { Job, JobReviewVm } from './jobVm'
 import { sourceSegments } from './sourceSegments'
 import { useJobPatch, type PatchJobBody } from './useJobPatch'
@@ -76,6 +78,53 @@ const SERVER_FIELD_ROWS: Record<string, FieldKey> = {
   'fields.experienceLevel': 'experienceLevel',
 }
 
+// Why a scalar suggestion was held back for review. Each key is written out in full for the catalog check.
+const REVIEW_REASON_IDS = {
+  CANDIDATE_PROTECTED: 'job.review.reason.CANDIDATE_PROTECTED',
+  LEGACY_AMBIGUOUS: 'job.review.reason.LEGACY_AMBIGUOUS',
+  AMBIGUOUS_ATTRIBUTION: 'job.review.reason.AMBIGUOUS_ATTRIBUTION',
+  INVALID_EXTRACTED_VALUE: 'job.review.reason.INVALID_EXTRACTED_VALUE',
+  QUOTE_MISMATCHES_VALUE: 'job.review.reason.QUOTE_MISMATCHES_VALUE',
+  INVALID_SALARY_RANGE: 'job.review.reason.INVALID_SALARY_RANGE',
+} as const satisfies Record<string, MessageId>
+
+// A held-back scalar suggestion as plain text. Unknown shapes and labels stay visible as sent.
+function proposalLabel(
+  field: string,
+  proposal: unknown,
+  t: ReturnType<typeof useT>,
+  intl: IntlShape,
+): string | null {
+  if (proposal == null) {
+    return null
+  }
+  if (typeof proposal === 'number') {
+    const amount = intl.formatNumber(proposal)
+    if (field === 'salaryMinHkdMonthly') {
+      return t('job.review.suggestedSalaryMin', { amount })
+    }
+    if (field === 'salaryMaxHkdMonthly') {
+      return t('job.review.suggestedSalaryMax', { amount })
+    }
+    return t('job.review.suggestedValue', { value: amount })
+  }
+  if (typeof proposal !== 'string') {
+    return null
+  }
+  const options = ENUM_OPTIONS[field as FieldKey]
+  if (options) {
+    const option = options.find((candidate) => candidate.value === proposal)
+    return t('job.review.suggestedValue', { value: option ? t(option.labelId) : proposal })
+  }
+  if (field === 'deadline' && /^\d{4}-\d{2}-\d{2}$/.test(proposal)) {
+    const parsed = new Date(`${proposal}T00:00:00Z`)
+    if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === proposal) {
+      return t('job.review.suggestedValue', { value: formatDate(proposal, intl.locale) })
+    }
+  }
+  return t('job.review.suggestedValue', { value: proposal })
+}
+
 interface Draft {
   value: string
   min: string
@@ -145,6 +194,7 @@ function usableSpan(job: Job, review: JobReviewVm | undefined): boolean {
 
 export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (field: string) => void }) {
   const t = useT()
+  const intl = useIntl()
   const save = useJobPatch(job.id)
   const [editing, setEditing] = useState<FieldKey | null>(null)
   const [draft, setDraft] = useState<Draft>({ value: '', min: '', max: '' })
@@ -358,11 +408,22 @@ export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (fie
                       const verified = review.quoteStatus === 'verified'
                       const navigable = verified && usableSpan(job, review)
                       const needsReview = review.reviewState === 'needs_review'
+                      const suggestion = needsReview ? proposalLabel(field, review.proposal, t, intl) : null
+                      const reasonId =
+                        needsReview && review.reasonCode && Object.hasOwn(REVIEW_REASON_IDS, review.reasonCode)
+                          ? REVIEW_REASON_IDS[review.reasonCode as keyof typeof REVIEW_REASON_IDS]
+                          : null
+                      const suggestedLine = suggestion ? (
+                        <span className="suggested-val">{suggestion}</span>
+                      ) : null
+                      const reasonLine = reasonId ? <span className="review-reason">{t(reasonId)}</span> : null
                       return (
                         <div key={field}>
                           {verified && needsReview ? (
                             <div className="quote-block verified">
                               <span>{t('job.review.verifiedNeedsReview')}</span>
+                              {suggestedLine}
+                              {reasonLine}
                             </div>
                           ) : null}
                           {verified && !navigable ? (
@@ -373,12 +434,16 @@ export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (fie
                           {review.quoteStatus === 'none' ? (
                             <div className="quote-block">
                               <span>{t('job.review.noQuote')}</span>
+                              {suggestedLine}
+                              {reasonLine}
                             </div>
                           ) : null}
                           {review.quoteStatus === 'unverified' ? (
                             <div className="quote-block unverified">
                               {review.quote ? <span>{t('job.review.quoted', { quote: review.quote })}</span> : null}
                               <span className="q-cta">{t('job.review.unverified')}</span>
+                              {suggestedLine}
+                              {reasonLine}
                             </div>
                           ) : null}
                         </div>

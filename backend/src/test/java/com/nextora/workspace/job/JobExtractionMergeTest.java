@@ -182,6 +182,106 @@ class JobExtractionMergeTest {
         assertThat(result.origins().get("requirements")).isEqualTo("manual");
     }
 
+    private static Job jobWithRaw(String raw) {
+        Instant now = Instant.parse("2026-12-01T00:00:00Z");
+        return new Job(UUID.randomUUID(), raw, null, raw, "manual", null, null, null, null, null, null,
+                null, null, null, null, null, Map.of(), List.of(), List.of(), 1, List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), now, now);
+    }
+
+    @Test
+    void extractionAcceptsCanonicalCodesAndIsoDeadlineFromMixedAd() {
+        String raw = "Graduate Data Analyst\n"
+                + "Harbour Example Recruitment, on behalf of Lantern Example Foods Limited\n"
+                + "Hybrid, three days in the office\n"
+                + "Full-time\n"
+                + "Salary: HK$20,000 - HK$24,000 per month\n"
+                + "Closing date: 15 January 2027\n";
+        String attribution = "Harbour Example Recruitment, on behalf of Lantern Example Foods Limited";
+        ExtractionDraft d = new ExtractionDraft(
+                new Quoted<>("Graduate Data Analyst", "Graduate Data Analyst"),
+                new Quoted<>("Lantern Example Foods Limited", attribution),
+                new Quoted<>("Harbour Example Recruitment", attribution),
+                new Quoted<>("recruiter", attribution),
+                null,
+                new Quoted<>("hybrid", "Hybrid, three days in the office"),
+                new Quoted<>(20000, "Salary: HK$20,000 - HK$24,000 per month"),
+                new Quoted<>(24000, "Salary: HK$20,000 - HK$24,000 per month"),
+                new Quoted<>("2027-01-15", "Closing date: 15 January 2027"),
+                new Quoted<>("full_time", "Full-time"),
+                new Quoted<>("entry", "Graduate Data Analyst"),
+                List.of(), List.of());
+        var result = JobExtractionMerge.merge(jobWithRaw(raw), d);
+        assertThat(result.fields().title()).isEqualTo("Graduate Data Analyst");
+        assertThat(result.fields().hiringCompany()).isEqualTo("Lantern Example Foods Limited");
+        assertThat(result.fields().posterName()).isEqualTo("Harbour Example Recruitment");
+        assertThat(result.fields().posterType()).isEqualTo("recruiter");
+        assertThat(result.fields().workMode()).isEqualTo("hybrid");
+        assertThat(result.fields().salaryMinHkdMonthly()).isEqualTo(20000);
+        assertThat(result.fields().salaryMaxHkdMonthly()).isEqualTo(24000);
+        assertThat(result.fields().deadline()).isEqualTo("2027-01-15");
+        assertThat(result.fields().employmentType()).isEqualTo("full_time");
+        assertThat(result.fields().experienceLevel()).isEqualTo("entry");
+        assertThat(result.reviews()).noneMatch(r -> r.reviewState().equals("needs_review"));
+        for (String field : List.of("posterType", "workMode", "deadline", "employmentType", "experienceLevel")) {
+            assertThat(result.reviews()).anyMatch(r -> r.field().equals(field)
+                    && r.reviewState().equals("accepted") && r.quoteStatus().equals("verified") && r.span() != null);
+        }
+        assertThat(result.status()).isEqualTo("extracted");
+
+        ExtractionDraft wrongLevel = new ExtractionDraft(null, null, null, null, null, null, null, null, null, null,
+                new Quoted<>("senior", "Graduate Data Analyst"), List.of(), List.of());
+        var wrong = JobExtractionMerge.merge(jobWithRaw(raw), wrongLevel);
+        assertThat(wrong.fields().experienceLevel()).isNull();
+        assertThat(wrong.reviews()).anyMatch(r -> r.field().equals("experienceLevel")
+                && r.reviewState().equals("needs_review") && r.reasonCode().equals("QUOTE_MISMATCHES_VALUE"));
+    }
+
+    @Test
+    void extractionSupportsChineseAndEnglishMarkersWithoutGuessing() {
+        String raw = "職位：初級分析師\r\n混合工作模式\r\n招聘機構：虛構人才顧問有限公司（代客戶招聘）\r\n全職";
+        ExtractionDraft d = new ExtractionDraft(null, null, null,
+                new Quoted<>("recruiter", "招聘機構：虛構人才顧問有限公司（代客戶招聘）"),
+                null, new Quoted<>("hybrid", "混合工作模式"), null, null, null,
+                new Quoted<>("full_time", "全職"), new Quoted<>("junior", "職位：初級分析師"),
+                List.of(), List.of());
+        var result = JobExtractionMerge.merge(jobWithRaw(raw), d);
+        assertThat(result.fields().posterType()).isEqualTo("recruiter");
+        assertThat(result.fields().workMode()).isEqualTo("hybrid");
+        assertThat(result.fields().employmentType()).isEqualTo("full_time");
+        assertThat(result.fields().experienceLevel()).isEqualTo("junior");
+        assertThat(result.reviews()).noneMatch(r -> r.reviewState().equals("needs_review"));
+
+        ExtractionDraft wrong = new ExtractionDraft(null, null, null, null, null,
+                new Quoted<>("remote", "混合工作模式"), null, null, null, null,
+                new Quoted<>("senior", "職位：初級分析師"), List.of(), List.of());
+        var wrongResult = JobExtractionMerge.merge(jobWithRaw(raw), wrong);
+        assertThat(wrongResult.fields().workMode()).isNull();
+        assertThat(wrongResult.fields().experienceLevel()).isNull();
+        assertThat(wrongResult.reviews()).filteredOn(r -> r.reviewState().equals("needs_review"))
+                .extracting(JobReviewView::field).containsExactlyInAnyOrder("workMode", "experienceLevel");
+    }
+
+    @Test
+    void pendingRequirementProposalGetsStableItemIdWhileLegacyListReviewStaysUnkeyed() {
+        ExtractionDraft d = draft(null, null, null, null, List.of(),
+                List.of(new Requirement("must_have", "Invented duty", "Not in the ad")));
+        var result = JobExtractionMerge.merge(job(Map.of(), List.of(), null, null, List.of()), d);
+        var review = result.reviews().stream().filter(r -> r.field().equals("requirements")
+                && r.reviewState().equals("needs_review")).findFirst().orElseThrow();
+        assertThat(review.itemId()).isNotNull();
+        assertThat(review.proposal()).isInstanceOf(Map.class);
+
+        Job legacy = job(Map.of(), List.of("requirements"), null, null, List.of());
+        ExtractionDraft legacyDraft = draft(null, null, null, null, List.of(),
+                List.of(new Requirement("must_have", "Build reliable systems", "Build reliable systems.")));
+        var legacyResult = JobExtractionMerge.merge(legacy, legacyDraft);
+        var legacyReview = legacyResult.reviews().stream().filter(r -> r.field().equals("requirements")
+                && r.reviewState().equals("needs_review")).findFirst().orElseThrow();
+        assertThat(legacyReview.itemId()).isNull();
+        assertThat(legacyReview.reasonCode()).isEqualTo("LEGACY_AMBIGUOUS");
+    }
+
     @Test
     void derivesTypedConditionsOnlyFromRecognizedQuotesAndKeepsUnresolvedOnesReviewOnly() {
         ExtractionDraft d = draft(null, null, null, null,
