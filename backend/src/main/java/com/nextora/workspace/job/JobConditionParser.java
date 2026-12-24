@@ -1,5 +1,7 @@
 package com.nextora.workspace.job;
 
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,9 +28,16 @@ public final class JobConditionParser {
     private static final List<String> OPTIONAL = List.of(
             "welcome", "preferred", "advantage", "plus", "ideal", "bonus", "desirable",
             "歡迎", "優先", "更佳", "理想");
-    private static final List<String> SPONSORSHIP_OFFERED = List.of(
+    private static final List<String> SPONSORSHIP_OFFERED_EN = List.of(
             "sponsorship available", "visa sponsorship provided", "will sponsor", "provide visa sponsorship",
+            "offer visa sponsorship", "offer sponsorship");
+    private static final List<String> SPONSORSHIP_OFFERED_ZH = List.of(
             "提供工作簽證", "可提供簽證", "協助申請簽證");
+    private static final Pattern SPONSORSHIP_REFUSED = Pattern.compile(
+            "(?:\\b(?:do not|don't|does not|doesn't|will not|won't|cannot|can't|unable to|not able to)\\s+"
+                    + "(?:provide\\s+|offer\\s+)?(?:visa\\s+|work\\s+visa\\s+|employment\\s+visa\\s+)?sponsor)|"
+                    + "\\b(?:no|without|not any)\\s+(?:visa\\s+|work\\s+visa\\s+)?sponsorship|"
+                    + "\\bnot\\s+(?:a\\s+)?(?:sponsor|sponsoring)\\b");
     private static final Pattern EN_MONTHS = Pattern.compile("(\\d+)\\s*months?");
     private static final Pattern EN_YEARS = Pattern.compile("(\\d+)\\s*years?");
     private static final Pattern ZH_MONTHS = Pattern.compile("(\\d+)\\s*個?月");
@@ -63,26 +72,63 @@ public final class JobConditionParser {
     }
 
     private static Parsed workRights(String claim, String claimLower, String q, String lower) {
-        for (String marker : SPONSORSHIP_OFFERED) {
-            if (lower.contains(marker) || q.contains(marker)) return rejected("QUOTE_CONTRADICTS_CONDITION");
-        }
+        if (offersSponsorship(q, lower)) return rejected("QUOTE_CONTRADICTS_CONDITION");
+        boolean refused = refusesSponsorship(q, lower);
         String recognized = null;
         if (hasAny(lower, "hong kong permanent resident required", "hong kong permanent residents only",
                 "must be a hong kong permanent resident") || q.contains("必須為香港永久性居民") || q.contains("只限香港永久性居民")) {
             recognized = "permanent_residency";
-        } else if (hasAny(lower, "legally permitted to work", "eligible to work", "right to work")
-                || q.contains("合法工作資格") || q.contains("合法工作權利")) {
+        } else if (requiresWorkPermission(q, lower)) {
             recognized = "work_permission";
-        } else if (lower.contains("no sponsorship now or in the future") || q.contains("現時及將來均不提供簽證")) {
-            recognized = "no_sponsorship_now_or_future";
-        } else if (hasAny(lower, "no visa sponsorship", "without sponsorship", "not sponsor")
-                || q.contains("不提供工作簽證") || q.contains("不提供簽證")) {
-            recognized = "sponsorship_to_start";
+        } else if (refused) {
+            boolean future = hasAny(lower, "future", "later on") || hasAny(q, "將來", "未来", "未來");
+            boolean present = hasAny(lower, "now", "present", "current", "at this time")
+                    || hasAny(q, "現時", "現今", "目前", "現在", "现在");
+            if (future && present) {
+                recognized = "no_sponsorship_now_or_future";
+            } else if (!future) {
+                recognized = "sponsorship_to_start";
+            }
         }
         if (recognized == null) return rejected("QUOTE_MISMATCHES_CONDITION");
         String claimed = workRightsClaim(claim, claimLower);
         if (claimed != null && !claimed.equals(recognized)) return rejected("QUOTE_MISMATCHES_CONDITION");
         return new Parsed(new WorkRights(recognized), null);
+    }
+
+    private static boolean offersSponsorship(String q, String lower) {
+        if (SPONSORSHIP_OFFERED_EN.stream().anyMatch(lower::contains)) return true;
+        for (String marker : SPONSORSHIP_OFFERED_ZH) {
+            int at = q.indexOf(marker);
+            while (at >= 0) {
+                if (at == 0 || "不無没沒未".indexOf(q.charAt(at - 1)) < 0) return true;
+                at = q.indexOf(marker, at + 1);
+            }
+        }
+        return false;
+    }
+
+    private static boolean refusesSponsorship(String q, String lower) {
+        if (SPONSORSHIP_REFUSED.matcher(lower.replace('\u2019', '\'')).find()) return true;
+        return q.contains("不提供工作簽證") || q.contains("不提供簽證")
+                || q.contains("不提供工作签证") || q.contains("現時及將來均不提供簽證")
+                || q.contains("现在和将来都不提供签证");
+    }
+
+    private static boolean requiresWorkPermission(String q, String lower) {
+        if (hasAny(lower, "without", "no right", "not legally", "not eligible", "not permitted", "not authorized",
+                "not authorised", "cannot work", "do not have the right", "doesn't have the right")) {
+            return false;
+        }
+        boolean english = Pattern.compile(
+                "\\b(?:must|requires?|required to|needs? to)\\s+(?:be\\s+)?(?:legally\\s+)?(?:permitted|eligible|authori[sz]ed)\\s+to\\s+work\\b|"
+                        + "\\b(?:must|requires?|required to|needs? to)\\s+(?:have|hold)\\s+(?:the\\s+|a\\s+)?(?:legal\\s+)?(?:right\\s+to\\s+work|work\\s+permission)\\b")
+                .matcher(lower).find();
+        boolean chinese = (q.contains("須持有") || q.contains("必须持有") || q.contains("必須持有")
+                || q.contains("須有") || q.contains("必须有") || q.contains("必須有"))
+                && (q.contains("合法工作資格") || q.contains("合法工作资格")
+                || q.contains("合法工作權利") || q.contains("合法工作权利"));
+        return english || chinese;
     }
 
     private static String workRightsClaim(String claim, String lower) {
@@ -133,6 +179,10 @@ public final class JobConditionParser {
     }
 
     private static Parsed graduation(String claim, String claimLower, String q, String lower) {
+        String degree = explicitDegreeLevel(q, lower);
+        if (degree == AMBIGUOUS_DEGREE) return rejected("QUOTE_MISMATCHES_CONDITION");
+        boolean acceptsExpected = (lower.contains("expected") && hasAny(lower, "accept", "welcome", "allow"))
+                || q.contains("接受應屆") || q.contains("可接受預期");
         Matcher en = Pattern.compile("(?i)(?:(?:only|must be|limited to)\\s+(20\\d{2})\\s+graduates?|(20\\d{2})\\s+graduates?\\s+only)").matcher(q);
         Matcher zh = Pattern.compile("只限(20\\d{2})年畢業生").matcher(q);
         String year = en.find() ? (en.group(1) != null ? en.group(1) : en.group(2))
@@ -140,24 +190,127 @@ public final class JobConditionParser {
         if (year != null) {
             Matcher claimYear = Pattern.compile("20\\d{2}").matcher(claim == null ? "" : claim);
             if (claimYear.find() && !claimYear.group().equals(year)) return rejected("QUOTE_MISMATCHES_CONDITION");
-            return new Parsed(new Graduation(false, "cohort", null, Integer.parseInt(year), null, null, null, null, null), null);
+            return new Parsed(new Graduation(false, "cohort", null, Integer.parseInt(year), null, null, degree, null, null), null);
         }
-        if (!lower.contains("graduat") && !q.contains("畢業")) return rejected("QUOTE_MISMATCHES_CONDITION");
-        if (!lower.contains("within") && !lower.contains("past") && !q.contains("內")) return rejected("QUOTE_MISMATCHES_CONDITION");
-        Integer months = extractMonths(q, lower);
+        ExplicitDate dated = explicitDate(q);
+        if (dated.ambiguous()) return rejected("QUOTE_MISMATCHES_CONDITION");
+        String durationText = dated.withoutDates();
+        String durationLower = durationText.toLowerCase(Locale.ROOT);
+        if (!durationLower.contains("graduat") && !durationText.contains("畢業")) return rejected("QUOTE_MISMATCHES_CONDITION");
+        if (!durationLower.contains("within") && !durationLower.contains("past") && !durationText.contains("內")) {
+            return rejected("QUOTE_MISMATCHES_CONDITION");
+        }
+        Integer months = extractMonths(durationText, durationLower);
         if (months == null) return rejected("QUOTE_MISMATCHES_CONDITION");
         Matcher claimMonths = Pattern.compile("(\\d+)\\s*(months?|years?)", Pattern.CASE_INSENSITIVE).matcher(claim == null ? "" : claim);
         if (claimMonths.find()) {
             long claimed = Long.parseLong(claimMonths.group(1)) * (claimMonths.group(2).toLowerCase(Locale.ROOT).startsWith("year") ? 12 : 1);
             if (claimed != months) return rejected("QUOTE_MISMATCHES_CONDITION");
         }
-        boolean acceptsExpected = (lower.contains("expected") && hasAny(lower, "accept", "welcome", "allow"))
-                || q.contains("接受應屆") || q.contains("可接受預期");
-        return new Parsed(new Graduation(acceptsExpected, "relative", months, null, null, null, null, null, null), null);
+        String referenceDate = null;
+        String referenceEvent = null;
+        if (dated.date() != null) {
+            referenceDate = dated.date().toString();
+        } else if (hasAny(lower, "application deadline", "apply by") || hasAny(q, "申請截止", "截止日期")) {
+            referenceEvent = "application_deadline";
+        } else if (hasAny(lower, "start date", "commencement", "first day", "joining date")
+                || hasAny(q, "入職日", "開始日期")) {
+            referenceEvent = "start_date";
+        }
+        return new Parsed(new Graduation(acceptsExpected, "relative", months, null, null, null,
+                degree, referenceDate, referenceEvent), null);
+    }
+
+    private static final String AMBIGUOUS_DEGREE = "__ambiguous__";
+
+    private static String explicitDegreeLevel(String q, String lower) {
+        Set<String> found = new LinkedHashSet<>();
+        if (Pattern.compile("\\b(?:bachelor(?:'s|’s|s)?\\s+(?:degree|graduates?|holders?|students?)|bachelor\\b)").matcher(lower).find()
+                || hasAny(q, "學士", "学士")) found.add("bachelor");
+        if (Pattern.compile("\\b(?:master(?:'s|’s|s)?\\s+(?:degree\\s+)?(?:graduates?|holders?|students?|degree)|master(?:'s|’s)?\\s+degree)\\b")
+                .matcher(lower).find() || hasAny(q, "碩士", "硕士")) found.add("master");
+        if (Pattern.compile("\\b(?:doctorate|doctoral|ph\\.?d\\.?|doctor(?:'s|’s)?\\s+degree)\\b").matcher(lower).find()
+                || hasAny(q, "博士")) found.add("doctorate");
+        if (Pattern.compile("\\b(?:associate(?:'s|’s)?\\s+degree|associate degree)\\b").matcher(lower).find()
+                || hasAny(q, "副學士", "副学士")) found.add("associate");
+        if (found.size() > 1) return AMBIGUOUS_DEGREE;
+        return found.isEmpty() ? null : found.iterator().next();
+    }
+
+    private record ExplicitDate(boolean ambiguous, LocalDate date, String withoutDates) {}
+
+    static LocalDate uniqueExplicitDate(String text) {
+        ExplicitDate found = explicitDate(text);
+        return found.ambiguous() ? null : found.date();
+    }
+
+    private static ExplicitDate explicitDate(String q) {
+        List<int[]> spans = new ArrayList<>();
+        Set<LocalDate> dates = new LinkedHashSet<>();
+        Matcher iso = Pattern.compile("(?<!\\d)(\\d{4})-(\\d{2})-(\\d{2})(?!\\d)").matcher(q);
+        while (iso.find()) {
+            if (!addDate(dates, Integer.parseInt(iso.group(1)), Integer.parseInt(iso.group(2)),
+                    Integer.parseInt(iso.group(3)))) return new ExplicitDate(true, null, q);
+            spans.add(new int[]{iso.start(), iso.end()});
+        }
+        Matcher en = Pattern.compile(
+                "(?i)\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\\.?,?\\s+(\\d{4})\\b")
+                .matcher(q);
+        while (en.find()) {
+            if (!addDate(dates, Integer.parseInt(en.group(3)), monthNumber(en.group(2)), Integer.parseInt(en.group(1)))) {
+                return new ExplicitDate(true, null, q);
+            }
+            spans.add(new int[]{en.start(), en.end()});
+        }
+        Matcher enMonthFirst = Pattern.compile(
+                "(?i)\\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b")
+                .matcher(q);
+        while (enMonthFirst.find()) {
+            if (!addDate(dates, Integer.parseInt(enMonthFirst.group(3)), monthNumber(enMonthFirst.group(1)),
+                    Integer.parseInt(enMonthFirst.group(2)))) return new ExplicitDate(true, null, q);
+            spans.add(new int[]{enMonthFirst.start(), enMonthFirst.end()});
+        }
+        Matcher zh = Pattern.compile("(\\d{4})\\s*年\\s*(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*[日號号]").matcher(q);
+        while (zh.find()) {
+            if (!addDate(dates, Integer.parseInt(zh.group(1)), Integer.parseInt(zh.group(2)),
+                    Integer.parseInt(zh.group(3)))) return new ExplicitDate(true, null, q);
+            spans.add(new int[]{zh.start(), zh.end()});
+        }
+        if (dates.size() > 1) return new ExplicitDate(true, null, q);
+        LocalDate date = dates.isEmpty() ? null : dates.iterator().next();
+        List<int[]> ordered = spans.stream().sorted((a, b) -> Integer.compare(b[0], a[0])).toList();
+        StringBuilder remaining = new StringBuilder(q);
+        for (int[] span : ordered) remaining.delete(span[0], span[1]);
+        return new ExplicitDate(false, date, remaining.toString());
+    }
+
+    private static boolean addDate(Set<LocalDate> dates, int year, int month, int day) {
+        try {
+            dates.add(LocalDate.of(year, month, day));
+            return true;
+        } catch (DateTimeException e) {
+            return false;
+        }
+    }
+
+    private static int monthNumber(String name) {
+        String month = name.toLowerCase(Locale.ROOT);
+        if (month.startsWith("jan")) return 1;
+        if (month.startsWith("feb")) return 2;
+        if (month.startsWith("mar")) return 3;
+        if (month.startsWith("apr")) return 4;
+        if (month.equals("may")) return 5;
+        if (month.startsWith("jun")) return 6;
+        if (month.startsWith("jul")) return 7;
+        if (month.startsWith("aug")) return 8;
+        if (month.startsWith("sep")) return 9;
+        if (month.startsWith("oct")) return 10;
+        if (month.startsWith("nov")) return 11;
+        return 12;
     }
 
     private static Parsed experienceCap(String claim, String claimLower, String q, String lower) {
-        if (lower.contains("post-grad") || lower.contains("post graduation") || q.contains("畢業後")) {
+        if (hasIncomparableExperienceScope(q, lower)) {
             return rejected("INCOMPARABLE_EXPERIENCE_SCOPE");
         }
         boolean total = TOTAL_FULL_TIME.matcher(lower).find() || TOTAL_FULL_TIME_ZH.matcher(q).find();
@@ -172,6 +325,17 @@ public final class JobConditionParser {
             if (value != months) return rejected("QUOTE_MISMATCHES_CONDITION");
         }
         return new Parsed(new ExperienceCap(months, "total_full_time"), null);
+    }
+
+    private static boolean hasIncomparableExperienceScope(String q, String lower) {
+        if (hasAny(lower, "post-grad", "post graduation", "postgraduation", "after graduation",
+                "after graduating", "since graduation", "since graduating", "upon graduation",
+                "following graduation", "from graduation", "before graduation")
+                || hasAny(q, "畢業後", "毕业后", "畢業之後", "毕业之后", "自畢業", "自毕业")) {
+            return true;
+        }
+        return Pattern.compile("(?:full[- ]time\\s+)?(?:work\\s+)?experience\\b.{0,24}\\b"
+                + "(?:as|in|within|at)\\s+(?:a\\b|an\\b|the\\b|[a-z])").matcher(lower).find();
     }
 
     private static Integer extractMonths(String q, String lower) {

@@ -116,7 +116,9 @@ function EligibilityItem({ row }: { row: EligibilityRowVm }) {
       ? `“${row.jobSays.text}”`
       : row.jobSays.kind === 'condition'
         ? conditionTextOf(row.jobSays.condition, t, intl)
-        : t('match.jobSays.notStated')
+        : row.jobSays.kind === 'proposal'
+          ? null
+          : t('match.jobSays.notStated')
   return (
     <li className="elig-item">
       <div className="elig-top">
@@ -131,7 +133,21 @@ function EligibilityItem({ row }: { row: EligibilityRowVm }) {
       <div className="elig-grid">
         <div>
           <span className="mini-label">{t('match.jobSays.label')}</span>
-          <span className="profile-val">{jobSays}</span>
+          {row.jobSays.kind === 'proposal' ? (
+            <span className="profile-val od-cluster">
+              <span>{t('match.jobSays.proposal')}</span>
+              <span>
+                {t(
+                  row.jobSays.quoteStatus === 'verified'
+                    ? 'match.jobSays.proposalVerified'
+                    : 'match.jobSays.proposalUnverified',
+                )}
+              </span>
+              {row.jobSays.text ? <span>{t('job.review.quoted', { quote: row.jobSays.text })}</span> : null}
+            </span>
+          ) : (
+            <span className="profile-val">{jobSays}</span>
+          )}
         </div>
         <div>
           <span className="mini-label">{t('match.profileSays.label')}</span>

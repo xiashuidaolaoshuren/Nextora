@@ -22,8 +22,14 @@ class ConditionRecognizerTest {
                 Arguments.of("permanent_residency", "必須為香港永久性居民", "職位要求：必須為香港永久性居民。", true),
                 Arguments.of("work_permission", "Must be legally permitted to work in Hong Kong.", "Must be legally permitted to work in Hong Kong.", true),
                 Arguments.of("work_permission", "須持有香港合法工作資格", "申請人須持有香港合法工作資格。", true),
+                Arguments.of("work_permission", "Applicants without the right to work in Hong Kong may also apply.", "Applicants without the right to work in Hong Kong may also apply.", false),
+                Arguments.of("work_permission", "right to work in Hong Kong", "Applicants without the right to work in Hong Kong may also apply.", false),
+                Arguments.of("work_permission", "Must have the right to work in Hong Kong.", "Must have the right to work in Hong Kong.", true),
                 Arguments.of("sponsorship_to_start", "No visa sponsorship will be provided.", "No visa sponsorship will be provided.", true),
                 Arguments.of("sponsorship_to_start", "不提供工作簽證贊助", "本職位不提供工作簽證贊助。", true),
+                Arguments.of("sponsorship_to_start", "We do not sponsor work visas at present or in the future.", "We do not sponsor work visas at present or in the future.", false),
+                Arguments.of("no_sponsorship_now_or_future", "We do not sponsor work visas at present or in the future.", "We do not sponsor work visas at present or in the future.", true),
+                Arguments.of("no_sponsorship_now_or_future", "We do not sponsor work visas in the future.", "We do not sponsor work visas in the future.", false),
                 // Near misses: non-verbatim (case/script), optional, contradictory, mismatched
                 Arguments.of("permanent_residency", "hong kong permanent resident required.", "Hong Kong permanent resident required.", false),
                 Arguments.of("permanent_residency", "必须为香港永久性居民", "必須為香港永久性居民", false),
@@ -95,8 +101,32 @@ class ConditionRecognizerTest {
                 // Near misses
                 Arguments.of(24, "total_full_time", "No more than 2 years of full-time accounting experience.", "No more than 2 years of full-time accounting experience.", false),
                 Arguments.of(24, "total_full_time", "No more than 2 years of post-graduation experience.", "No more than 2 years of post-graduation experience.", false),
-                Arguments.of(24, "total_full_time", "No more than 2 years of full-time work experience preferred.", "No more than 2 years of full-time work experience preferred.", false)
+                Arguments.of(24, "total_full_time", "No more than 2 years of full-time work experience preferred.", "No more than 2 years of full-time work experience preferred.", false),
+                Arguments.of(24, "total_full_time", "No more than two years of full-time work experience after graduation.", "No more than two years of full-time work experience after graduation.", false),
+                Arguments.of(24, "total_full_time", "No more than 2 years of full-time work experience as an accountant.", "No more than 2 years of full-time work experience as an accountant.", false)
         );
+    }
+
+    @org.junit.jupiter.api.Test
+    void oldExtractedRelativeGraduationWithoutTheQuotedReferenceDateIsNotAdmitted() {
+        String quote = "Graduated within two years before 1 September 2026.";
+        var staleProjection = new GraduationConditionView(
+                UUID.randomUUID(), false, "relative", 24, null, null, null, null, null, null, quote, "extracted");
+        var result = ConditionRecognizer.admitGraduation(staleProjection, quote);
+        assertThat(result.admitted()).isFalse();
+        assertThat(result.reasonCode()).isEqualTo("QUOTE_MISMATCHES_CONDITION");
+    }
+
+    @org.junit.jupiter.api.Test
+    void oldExtractedRelativeGraduationWithoutTheQuotedDegreeOrEventIsNotAdmitted() {
+        String degreeQuote = "Bachelor's degree holders must have graduated within the past two years.";
+        var missingDegree = new GraduationConditionView(
+                UUID.randomUUID(), false, "relative", 24, null, null, null, null, null, null, degreeQuote, "extracted");
+        assertThat(ConditionRecognizer.admitGraduation(missingDegree, degreeQuote).admitted()).isFalse();
+        String deadlineQuote = "Graduated within two years before the application deadline.";
+        var missingEvent = new GraduationConditionView(
+                UUID.randomUUID(), false, "relative", 24, null, null, null, null, null, null, deadlineQuote, "extracted");
+        assertThat(ConditionRecognizer.admitGraduation(missingEvent, deadlineQuote).admitted()).isFalse();
     }
 
     @ParameterizedTest

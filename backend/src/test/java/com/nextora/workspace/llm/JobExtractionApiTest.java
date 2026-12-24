@@ -118,6 +118,43 @@ class JobExtractionApiTest {
     }
 
     @Test
+    void extractionPreservesRequirementsAndConditionsSuppliedAtCreation() throws Exception {
+        fake.reply.set(REPLY);
+        String cookie = interaction();
+        String body = """
+                {"rawText":%s,"requirements":[{"text":"Keep manual duty","priority":"must_have"}],
+                 "languageRequirements":[{"language":"mandarin","level":"basic"}],
+                 "workRightsRestrictions":[{"kind":"permanent_residency","timing":"current"}],
+                 "graduationConditions":[{"acceptsExpected":true,"windowKind":"cohort","cohortYear":2026,"degreeLevel":"bachelor"}],
+                 "experienceCaps":[{"maxMonths":12,"scope":"total_full_time"}]}
+                """.formatted(json.writeValueAsString(RAW));
+        String created = client().post().uri("/api/v1/jobs").header(HttpHeaders.COOKIE, cookie)
+                .contentType(MediaType.APPLICATION_JSON).body(body)
+                .retrieve().toEntity(String.class).getBody();
+        JsonNode before = json.readTree(created).get("job");
+        UUID jobId = UUID.fromString(before.get("id").asString());
+        UUID action = UUID.randomUUID();
+        String token = token(cookie, jobId, action);
+
+        JsonNode result = extract(cookie, jobId, action, token);
+        JsonNode job = result.get("job");
+        assertThat(result.get("disposition").asString()).isEqualTo("completed");
+        assertThat(job.get("requirementsRevision").asLong()).isEqualTo(before.get("requirementsRevision").asLong());
+        assertThat(job.get("requirements").get(0).get("id").asString())
+                .isEqualTo(before.get("requirements").get(0).get("id").asString());
+        assertThat(job.get("requirements").get(0).get("text").asString()).isEqualTo("Keep manual duty");
+        assertThat(job.get("languageRequirements").get(0).get("id").asString())
+                .isEqualTo(before.get("languageRequirements").get(0).get("id").asString());
+        assertThat(job.get("workRightsRestrictions").get(0).get("kind").asString()).isEqualTo("permanent_residency");
+        assertThat(job.get("graduationConditions").get(0).get("cohortYear").asInt()).isEqualTo(2026);
+        assertThat(job.get("experienceCaps").get(0).get("maxMonths").asInt()).isEqualTo(12);
+        for (String key : java.util.List.of("requirements", "languageRequirements", "workRightsRestrictions",
+                "graduationConditions", "experienceCaps")) {
+            assertThat(job.get("fieldOrigins").get(key).asString()).as(key).isEqualTo("manual");
+        }
+    }
+
+    @Test
     void invalidRequestShapeAndUnavailableTextMakeNoProviderCall() throws Exception {
         String cookie = interaction();
         String created = client().post().uri("/api/v1/jobs").header(HttpHeaders.COOKIE, cookie)

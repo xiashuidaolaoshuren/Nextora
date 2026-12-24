@@ -215,8 +215,10 @@
   min-width: 0;
 }
 .req-add > .select {
-  flex: 0 0 auto;
+  flex: 1 1 10rem;
   width: auto;
+  min-width: 0;
+  max-width: 100%;
 }
 .req-add > .btn {
   flex: 0 0 auto;

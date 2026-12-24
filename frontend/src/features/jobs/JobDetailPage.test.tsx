@@ -357,6 +357,61 @@ describe('JobDetailPage eligibility values', () => {
   })
 })
 
+describe('JobDetailPage rejected extracted conditions', () => {
+  it('shows supplied source verification and reason instead of calling the condition not stated', async () => {
+    const api = installMockApi()
+    const quote = 'Permanent residency or valid HKID.'
+    const raw = `Requirements: ${quote}`
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({
+      body: job({
+        rawText: raw,
+        workRightsRestrictions: [],
+        reviews: [
+          {
+            field: 'workRightsRestrictions',
+            origin: 'extracted',
+            reviewState: 'needs_review',
+            quoteStatus: 'verified',
+            quote,
+            span: { start: raw.indexOf(quote), end: raw.indexOf(quote) + quote.length },
+            reasonCode: 'QUOTE_MISMATCHES_CONDITION',
+            itemId: 'condition-from-review',
+            proposal: { kind: 'work_rights', text: 'Permanent residency' },
+          },
+        ],
+      }),
+    }))
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({
+      body: {
+        ...matchBody,
+        eligibility: [
+          {
+            dimension: 'work_rights',
+            status: 'unknown',
+            reasonCode: 'QUOTE_MISMATCHES_CONDITION',
+            conditionId: 'condition-from-review',
+            origin: 'extracted',
+            quoteStatus: 'verified',
+          },
+        ],
+      },
+    }))
+    api.on('GET', '/profile', () => ({ body: { ...emptyProfile } }))
+
+    renderJob()
+
+    await screen.findByText('Advisory. Not legal advice or a hiring decision.')
+    const region = screen.getByRole('region', { name: 'Eligibility' })
+    const row = within(region).getByRole('listitem')
+    expect(within(row).getByText('Unknown')).toBeInTheDocument()
+    expect(within(row).getByText('Suggested condition — not yet stated in this job')).toBeInTheDocument()
+    expect(within(row).getByText('Verified in the original text')).toBeInTheDocument()
+    expect(within(row).getByText('“Permanent residency or valid HKID.”')).toBeInTheDocument()
+    expect(within(row).getByText('The quote does not establish this condition.')).toBeInTheDocument()
+    expect(within(row).queryByText('Not stated in this job')).toBeNull()
+  })
+})
+
 describe('JobDetailPage assessment panels', () => {
   it('shows advisory Eligibility and separate Preferences cards beside the Job', async () => {
     const api = installMockApi()
@@ -646,6 +701,68 @@ describe('JobDetailPage requirements and languages', () => {
     expect(patchBodies(api)).toHaveLength(0)
   })
 
+  it('edits one language while preserving sibling quotes and clearing only the edited quote', async () => {
+    const languages = [
+      { id: '44444444-4444-4444-8444-444444444441', language: 'English', level: 'fluent', quotedSentence: 'Fluent English required.', origin: 'extracted' },
+      { id: '44444444-4444-4444-8444-444444444442', language: 'Mandarin', level: 'basic', quotedSentence: 'Basic Mandarin.', origin: 'extracted' },
+    ]
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: languages }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: languages }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit English' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Edit language' }), { target: { value: 'Cantonese' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Edit level' }), { target: { value: 'conversational' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save language' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      languageRequirements: [
+        { language: 'Cantonese', level: 'conversational' },
+        { language: 'Mandarin', level: 'basic', quotedSentence: 'Basic Mandarin.' },
+      ],
+    })
+  })
+
+  it('keeps the language draft and shows a refused save', async () => {
+    const languages = [
+      { id: '44444444-4444-4444-8444-444444444441', language: 'English', level: 'fluent', origin: 'manual' },
+    ]
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: languages }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({
+      status: 400,
+      body: { type: 'about:blank', title: 'Bad Request', status: 400, code: 'VALIDATION_FAILED', errors: [] },
+    }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit English' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Edit language' }), { target: { value: 'Cantonese' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save language' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check the highlighted fields and try again.')
+    expect(screen.getByRole('textbox', { name: 'Edit language' })).toHaveValue('Cantonese')
+  })
+
+  it('removes a language requirement with the remaining quotes intact', async () => {
+    const languages = [
+      { id: '44444444-4444-4444-8444-444444444441', language: 'English', level: 'fluent', quotedSentence: 'Fluent English required.', origin: 'extracted' },
+      { id: '44444444-4444-4444-8444-444444444442', language: 'Mandarin', level: 'basic', quotedSentence: 'Basic Mandarin.', origin: 'extracted' },
+    ]
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: languages }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: languages }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Mandarin' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      languageRequirements: [{ language: 'English', level: 'fluent', quotedSentence: 'Fluent English required.' }],
+    })
+  })
+
   it('adds a language requirement with its level as the full list', async () => {
     const api = installMockApi()
     api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ languageRequirements: [] }) }))
@@ -658,6 +775,269 @@ describe('JobDetailPage requirements and languages', () => {
 
     await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
     expect(patchBodies(api)[0]).toEqual({ languageRequirements: [{ language: 'Mandarin', level: 'proficient' }] })
+  })
+})
+
+describe('JobDetailPage experience condition editor', () => {
+  const E1 = '77777777-7777-4777-8777-777777777771'
+  const E2 = '77777777-7777-4777-8777-777777777772'
+  const conditions = [
+    { id: E1, maxMonths: 24, scope: 'total_full_time', quotedSentence: 'No more than 2 years of full-time work experience.', origin: 'extracted' },
+    { id: E2, maxMonths: 12, scope: 'total_full_time', origin: 'manual' },
+  ]
+  const patchBodies = (api: ReturnType<typeof installMockApi>) =>
+    api.requests.filter((r) => r.method === 'PATCH' && r.path === `/jobs/${JOB_ID}`).map((r) => r.body)
+
+  it('corrects an experience cap while preserving sibling quotes and scope', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ experienceCaps: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ experienceCaps: conditions }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit At most 2 years of full-time experience' }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum months' }), { target: { value: '36' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save experience condition' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      experienceCaps: [
+        { maxMonths: 36, scope: 'total_full_time' },
+        { maxMonths: 12, scope: 'total_full_time' },
+      ],
+    })
+  })
+
+  it('adds a zero-month cap with an explicit non-total scope', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ experienceCaps: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ experienceCaps: conditions }) }))
+
+    renderJob()
+    fireEvent.change(await screen.findByRole('spinbutton', { name: 'Maximum months' }), { target: { value: '0' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Experience scope' }), { target: { value: 'other' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add experience condition' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      experienceCaps: [
+        { maxMonths: 24, scope: 'total_full_time', quotedSentence: 'No more than 2 years of full-time work experience.' },
+        { maxMonths: 12, scope: 'total_full_time' },
+        { maxMonths: 0, scope: 'other' },
+      ],
+    })
+  })
+
+  it('removes one experience cap with the remaining quote intact', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ experienceCaps: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ experienceCaps: conditions }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove At most 1 year of full-time experience' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      experienceCaps: [
+        { maxMonths: 24, scope: 'total_full_time', quotedSentence: 'No more than 2 years of full-time work experience.' },
+      ],
+    })
+  })
+})
+
+describe('JobDetailPage graduation condition editor', () => {
+  const G1 = '66666666-6666-4666-8666-666666666661'
+  const G2 = '66666666-6666-4666-8666-666666666662'
+  const conditions = [
+    {
+      id: G1,
+      acceptsExpected: false,
+      windowKind: 'relative',
+      relativeMonths: 24,
+      degreeLevel: 'bachelor',
+      referenceDate: '2026-09-01',
+      origin: 'extracted',
+      quotedSentence: 'Graduated within two years before 1 September 2026.',
+    },
+    {
+      id: G2,
+      acceptsExpected: false,
+      windowKind: 'cohort',
+      cohortYear: 2025,
+      origin: 'extracted',
+      quotedSentence: '2025 graduates only.',
+    },
+  ]
+  const patchBodies = (api: ReturnType<typeof installMockApi>) =>
+    api.requests.filter((r) => r.method === 'PATCH' && r.path === `/jobs/${JOB_ID}`).map((r) => r.body)
+
+  it('corrects a relative graduation condition while preserving sibling and explicit reference', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: conditions }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Graduated within the last 24 months' }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Months' }), { target: { value: '12' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Degree level' }), { target: { value: 'master' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Accept expected graduation' }))
+    fireEvent.change(screen.getByLabelText('Reference date'), { target: { value: '2026-08-31' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save graduation condition' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      graduationConditions: [
+        {
+          acceptsExpected: true,
+          windowKind: 'relative',
+          relativeMonths: 12,
+          degreeLevel: 'master',
+          referenceDate: '2026-08-31',
+        },
+        {
+          acceptsExpected: false,
+          windowKind: 'cohort',
+          cohortYear: 2025,
+          quotedSentence: '2025 graduates only.',
+        },
+      ],
+    })
+  })
+
+  it('adds a cohort condition and clears fields that do not belong to the chosen window', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: [] }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: [] }) }))
+
+    renderJob()
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Graduation window' }), { target: { value: 'cohort' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Graduation year' }), { target: { value: '2027' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Degree level' }), { target: { value: 'master' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Accept expected graduation' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add graduation condition' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    const sent = (patchBodies(api)[0] as { graduationConditions: Array<Record<string, unknown>> }).graduationConditions
+    expect(sent).toEqual([
+      { acceptsExpected: true, windowKind: 'cohort', cohortYear: 2027, degreeLevel: 'master' },
+    ])
+  })
+
+  it('keeps an unresolved named reference event when a condition is edited', async () => {
+    const eventCondition = [
+      {
+        id: G1,
+        acceptsExpected: false,
+        windowKind: 'relative',
+        relativeMonths: 24,
+        referenceEvent: 'start_date',
+        origin: 'extracted',
+        quotedSentence: 'Graduated within two years before the start date.',
+      },
+    ]
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: eventCondition }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: eventCondition }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Graduated within the last 24 months' }))
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Months' }), { target: { value: '18' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save graduation condition' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      graduationConditions: [
+        { acceptsExpected: false, windowKind: 'relative', relativeMonths: 18, referenceEvent: 'start_date' },
+      ],
+    })
+  })
+
+  it('removes one graduation condition with the remaining quote intact', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ graduationConditions: conditions }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove 2025 graduates' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      graduationConditions: [
+        {
+          acceptsExpected: false,
+          windowKind: 'relative',
+          relativeMonths: 24,
+          degreeLevel: 'bachelor',
+          referenceDate: '2026-09-01',
+          quotedSentence: 'Graduated within two years before 1 September 2026.',
+        },
+      ],
+    })
+  })
+})
+
+describe('JobDetailPage work-rights condition editor', () => {
+  const WR1 = '55555555-5555-4555-8555-555555555551'
+  const WR2 = '55555555-5555-4555-8555-555555555552'
+  const conditions = [
+    { id: WR1, kind: 'permanent_residency', timing: 'current', quotedSentence: 'Must be a permanent resident.', origin: 'extracted' },
+    { id: WR2, kind: 'work_permission', timing: 'current', quotedSentence: 'Must have work permission.', origin: 'extracted' },
+  ]
+  const patchBodies = (api: ReturnType<typeof installMockApi>) =>
+    api.requests.filter((r) => r.method === 'PATCH' && r.path === `/jobs/${JOB_ID}`).map((r) => r.body)
+
+  it('corrects a work-rights condition while preserving sibling quotes', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ workRightsRestrictions: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ workRightsRestrictions: conditions }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Hong Kong permanent residency' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Edit work rights requirement' }), { target: { value: 'work_permission' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save work rights condition' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      workRightsRestrictions: [
+        { kind: 'work_permission', timing: 'current' },
+        { kind: 'work_permission', timing: 'current', quotedSentence: 'Must have work permission.' },
+      ],
+    })
+  })
+
+  it('adds a work-rights condition independently with timing', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ workRightsRestrictions: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ workRightsRestrictions: conditions }) }))
+
+    renderJob()
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Work rights requirement' }), { target: { value: 'no_sponsorship_now_or_future' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Timing' }), { target: { value: 'current' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add work rights condition' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      workRightsRestrictions: [
+        { kind: 'permanent_residency', timing: 'current', quotedSentence: 'Must be a permanent resident.' },
+        { kind: 'work_permission', timing: 'current', quotedSentence: 'Must have work permission.' },
+        { kind: 'no_sponsorship_now_or_future', timing: 'current' },
+      ],
+    })
+  })
+
+  it('removes one work-rights condition with the remaining quote intact', async () => {
+    const api = installMockApi()
+    api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job({ workRightsRestrictions: conditions }) }))
+    api.on('PATCH', `/jobs/${JOB_ID}`, () => ({ body: job({ workRightsRestrictions: conditions }) }))
+
+    renderJob()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Current work permission' }))
+
+    await waitFor(() => expect(patchBodies(api)).toHaveLength(1))
+    expect(patchBodies(api)[0]).toEqual({
+      workRightsRestrictions: [
+        { kind: 'permanent_residency', timing: 'current', quotedSentence: 'Must be a permanent resident.' },
+      ],
+    })
   })
 })
 

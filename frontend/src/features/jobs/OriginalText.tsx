@@ -27,10 +27,24 @@ export function OriginalText({
   const excluded = sanitizations
     .filter((s) => s.reason === 'apparent_model_instruction')
     .map((s, index) => ({ id: `excluded-${index}`, start: s.start, end: s.end, quote: null }))
-  const quotes = reviews
-    .filter((r) => r.quoteStatus === 'verified' && r.span != null)
-    .map((r) => ({ id: r.field, start: r.span!.start, end: r.span!.end, quote: r.quote ?? null }))
-    .filter((q) => !excluded.some((e) => q.start < e.end && e.start < q.end))
+  const grouped = new Map<string, { ids: string[]; start: number; end: number; quote: string | null }>()
+  for (const review of reviews) {
+    if (review.quoteStatus !== 'verified' || review.span == null) continue
+    const start = review.span.start
+    const end = review.span.end
+    const quote = review.quote ?? null
+    if (excluded.some((e) => start < e.end && e.start < end)) continue
+    const key = `${start}:${end}:${quote ?? ''}`
+    const existing = grouped.get(key)
+    if (existing) existing.ids.push(review.field)
+    else grouped.set(key, { ids: [review.field], start, end, quote })
+  }
+  const quotes = Array.from(grouped.values()).map((g) => ({
+    id: g.ids.join('|'),
+    start: g.start,
+    end: g.end,
+    quote: g.quote,
+  }))
   const segments = sourceSegments(rawText, [...excluded, ...quotes])
 
   useEffect(() => {
@@ -58,10 +72,10 @@ export function OriginalText({
             ) : (
               <mark
                 key={pieceIndex}
-                className={`quote${highlight === piece.id ? ' is-hl' : ''}`}
+                className={`quote${piece.id.split('|').includes(highlight ?? '') ? ' is-hl' : ''}`}
                 id={`qt-${piece.id}`}
                 tabIndex={-1}
-                ref={highlight === piece.id ? (node) => { markRef.current = node } : undefined}
+                ref={piece.id.split('|').includes(highlight ?? '') ? (node) => { markRef.current = node } : undefined}
               >
                 {piece.text}
               </mark>

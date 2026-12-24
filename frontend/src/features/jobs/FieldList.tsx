@@ -4,7 +4,8 @@ import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { DeadlineCell } from '../applications/DeadlineCell'
-import type { Job } from './jobVm'
+import type { Job, JobReviewVm } from './jobVm'
+import { sourceSegments } from './sourceSegments'
 import { useJobPatch, type PatchJobBody } from './useJobPatch'
 
 type FieldKey =
@@ -118,6 +119,28 @@ function originMessage(origin: string): MessageId {
 
 function problemOf(error: unknown): ProblemBody | null {
   return typeof error === 'object' && error !== null ? (error as ProblemBody) : null
+}
+
+function usableSpan(job: Job, review: JobReviewVm | undefined): boolean {
+  if (!job.rawText || !review?.span || !review.quote) {
+    return false
+  }
+  const { start, end } = review.span
+  if (
+    (job.sanitizations ?? []).some(
+      (notice) =>
+        notice.reason === 'apparent_model_instruction' &&
+        notice.start != null &&
+        notice.end != null &&
+        start < notice.end &&
+        notice.start < end,
+    )
+  ) {
+    return false
+  }
+  return sourceSegments(job.rawText, [{ id: 'review', start, end, quote: review.quote }]).some(
+    (segment) => segment.id === 'review',
+  )
 }
 
 export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (field: string) => void }) {
@@ -297,35 +320,109 @@ export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (fie
       <div className="field-list">
         {keys.map((key) => {
           const label = t(LABEL_IDS[key])
-          const origin = job.fieldOrigins?.[key] ?? null
-          const review = (job.reviews ?? []).find((r) => r.field === key) ?? null
-          const verified = review?.quoteStatus === 'verified' && review.span != null
-          const needsReview = review?.reviewState === 'needs_review'
+          const reviews = job.reviews ?? []
+          const sources = key === 'salary'
+            ? [
+                {
+                  field: 'salaryMinHkdMonthly',
+                  origin: job.fieldOrigins?.salaryMinHkdMonthly ?? null,
+                  originLabelId: 'job.field.salaryMinOrigin' as MessageId,
+                  quoteAriaId: 'job.review.showSalaryMinQuote' as MessageId,
+                  review: reviews.find((r) => r.field === 'salaryMinHkdMonthly') ?? null,
+                },
+                {
+                  field: 'salaryMaxHkdMonthly',
+                  origin: job.fieldOrigins?.salaryMaxHkdMonthly ?? null,
+                  originLabelId: 'job.field.salaryMaxOrigin' as MessageId,
+                  quoteAriaId: 'job.review.showSalaryMaxQuote' as MessageId,
+                  review: reviews.find((r) => r.field === 'salaryMaxHkdMonthly') ?? null,
+                },
+              ]
+            : [
+                {
+                  field: key,
+                  origin: job.fieldOrigins?.[key] ?? null,
+                  originLabelId: null,
+                  quoteAriaId: null,
+                  review: reviews.find((r) => r.field === key) ?? null,
+                },
+              ]
           return (
             <div className="field-row" id={`field-${key}`} key={key}>
               <div className="f-label">{label}</div>
               <div className="f-value">
                 {editing === key ? renderEditor(key) : renderValue(key)}
-                {review && !verified && editing !== key ? (
-                  <div className="quote-block unverified">
-                    {review.quote ? <span>{t('job.review.quoted', { quote: review.quote })}</span> : null}
-                    <span className="q-cta">{t('job.review.unverified')}</span>
-                  </div>
-                ) : null}
+                {editing !== key
+                  ? sources.map(({ field, review }) => {
+                      if (!review) return null
+                      const verified = review.quoteStatus === 'verified'
+                      const navigable = verified && usableSpan(job, review)
+                      const needsReview = review.reviewState === 'needs_review'
+                      return (
+                        <div key={field}>
+                          {verified && needsReview ? (
+                            <div className="quote-block verified">
+                              <span>{t('job.review.verifiedNeedsReview')}</span>
+                            </div>
+                          ) : null}
+                          {verified && !navigable ? (
+                            <div className="quote-block verified">
+                              <span>{t('job.review.verifiedNoSpan')}</span>
+                            </div>
+                          ) : null}
+                          {review.quoteStatus === 'none' ? (
+                            <div className="quote-block">
+                              <span>{t('job.review.noQuote')}</span>
+                            </div>
+                          ) : null}
+                          {review.quoteStatus === 'unverified' ? (
+                            <div className="quote-block unverified">
+                              {review.quote ? <span>{t('job.review.quoted', { quote: review.quote })}</span> : null}
+                              <span className="q-cta">{t('job.review.unverified')}</span>
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })
+                  : null}
               </div>
               <div className="f-meta">
-                {origin ? <span className="tag tag-origin">{t(originMessage(origin))}</span> : null}
-                {needsReview ? <span className="tag tag-review">{t('job.review.needsReview')}</span> : null}
-                {verified ? (
-                  <button
-                    type="button"
-                    className="quote-btn"
-                    aria-label={t('job.review.showQuote', { field: label })}
-                    onClick={() => onShowSource?.(key)}
-                  >
-                    {t('job.review.quote')}
-                  </button>
-                ) : null}
+                {sources.map(({ field, origin, originLabelId }) =>
+                  origin ? (
+                    <span className="tag tag-origin" key={field}>
+                      {originLabelId
+                        ? t(originLabelId, { origin: t(originMessage(origin)) })
+                        : t(originMessage(origin))}
+                    </span>
+                  ) : null,
+                )}
+                {editing !== key
+                  ? sources.map(({ field, review, quoteAriaId }) => {
+                      if (!review) return null
+                      const navigable = review.quoteStatus === 'verified' && usableSpan(job, review)
+                      const needsReview = review.reviewState === 'needs_review'
+                      return (
+                        <span className="od-cluster" key={field}>
+                          {needsReview ? <span className="tag tag-review">{t('job.review.needsReview')}</span> : null}
+                          {navigable ? (
+                            <button
+                              type="button"
+                              className="quote-btn"
+                              data-source-field={field}
+                              aria-label={
+                                quoteAriaId
+                                  ? t(quoteAriaId)
+                                  : t('job.review.showQuote', { field: label })
+                              }
+                              onClick={() => onShowSource?.(field)}
+                            >
+                              {t('job.review.quote')}
+                            </button>
+                          ) : null}
+                        </span>
+                      )
+                    })
+                  : null}
                 {editing === key ? null : (
                   <button
                     type="button"

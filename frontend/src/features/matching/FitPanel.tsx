@@ -37,7 +37,12 @@ export function FitPanel({ job, fit }: { job: Job; fit: FitView }) {
   const previousId = useId()
   const evidence = useEvidence()
   const titles = new Map((evidence.data ?? []).map((item) => [item.id, item.title]))
-  const vm = toFitVm(fit, job.requirements ?? [], titles)
+  const revisionKnown = typeof job.requirementsRevision === 'number'
+  const hasSettledRows = fit.state === 'current' || fit.state === 'unable_to_assess'
+  const outOfSync =
+    revisionKnown && hasSettledRows && fit.inputRevision.jobRequirementsRevision !== job.requirementsRevision
+  const effectiveFit = outOfSync ? { ...fit, refreshing: true, previous: undefined } : fit
+  const vm = toFitVm(effectiveFit, job.requirements ?? [], titles)
   const stateTag = vm.refreshing ? REFRESHING_TAG : STATE_TAG[vm.state]
   const reason = vm.reasonId ? t(vm.reasonId) : ''
 

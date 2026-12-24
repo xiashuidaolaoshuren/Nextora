@@ -44,8 +44,14 @@ export function useRefreshFit(
         }
         throw error
       }
-      // A recorded failure or interruption is final for this action: the next deliberate refresh gets a new one.
-      if (data?.disposition === 'failed' || data?.disposition === 'interrupted') {
+      // Every recorded result, including a replay, is final for this action: the next deliberate refresh gets a new one.
+      if (
+        data?.replayed ||
+        data?.disposition === 'completed' ||
+        data?.disposition === 'discarded' ||
+        data?.disposition === 'failed' ||
+        data?.disposition === 'interrupted'
+      ) {
         attempt.current = null
       }
       return data

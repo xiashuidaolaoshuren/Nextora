@@ -74,6 +74,14 @@ public final class FakeProviderApplication {
         var source = json.readTree(input);
         var evidence = source.path("evidence");
         String first = evidence.isEmpty() ? null : evidence.get(0).path("id").asString();
+        String metric = null;
+        for (var claim : evidence) {
+            if (claim.path("description").asString("").contains("Raised sales by 20% in one year.")) {
+                metric = claim.path("id").asString();
+                break;
+            }
+        }
+        String directEvidence = metric != null ? metric : first;
         var mappings = json.createArrayNode();
         int index = 0;
         for (var requirement : source.path("requirements")) {
@@ -85,8 +93,10 @@ public final class FakeProviderApplication {
                 mapping.put("note", "No confirmed evidence covers this.");
             } else {
                 mapping.put("support", index == 0 ? "direct" : "transferable");
-                cited.add(first);
-                mapping.put("note", index == 0 ? "Synthetic evidence shows this directly." : "Related synthetic evidence.");
+                cited.add(index == 0 ? directEvidence : first);
+                mapping.put("note", index == 0 && metric != null
+                        ? "Raised sales by 20% in one year."
+                        : index == 0 ? "Synthetic evidence shows this directly." : "Related synthetic evidence.");
             }
             index++;
         }

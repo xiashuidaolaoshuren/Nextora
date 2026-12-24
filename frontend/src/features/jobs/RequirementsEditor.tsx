@@ -1,13 +1,27 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { fieldErrorMessageId, type ProblemBody } from '../../api/problem'
+import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { CloseIcon } from '../../ui/icons'
 import type { Job } from './jobVm'
+import { ExperienceEditor, GraduationEditor, WorkRightsEditor } from './ConditionEditors'
 import { useJobPatch } from './useJobPatch'
 
 const LANGUAGE_LEVELS = ['basic', 'conversational', 'proficient', 'fluent'] as const
 type LanguageLevel = (typeof LANGUAGE_LEVELS)[number]
+type LanguageInput = {
+  language: string
+  level?: LanguageLevel | null
+  quotedSentence?: string | null
+}
+
+const LANGUAGE_LEVEL_IDS: Record<LanguageLevel, MessageId> = {
+  basic: 'job.languageLevel.basic',
+  conversational: 'job.languageLevel.conversational',
+  proficient: 'job.languageLevel.proficient',
+  fluent: 'job.languageLevel.fluent',
+}
 
 // The server only returns the levels above; anything else is not sent back.
 function asLanguageLevel(value: string | undefined): LanguageLevel | null {
@@ -28,6 +42,11 @@ export function RequirementsEditor({ job }: { job: Job }) {
   const [formError, setFormError] = useState<ProblemBody | null>(null)
   const [language, setLanguage] = useState('')
   const [level, setLevel] = useState<(typeof LANGUAGE_LEVELS)[number]>('basic')
+  const [editingLanguageId, setEditingLanguageId] = useState<string | null>(null)
+  const [editLanguage, setEditLanguage] = useState('')
+  const [editLevel, setEditLevel] = useState<LanguageLevel>('basic')
+  const [languageError, setLanguageError] = useState<string | null>(null)
+  const languageReturnFocus = useRef<string | null>(null)
 
   const requirements = job.requirements ?? []
   const languages = job.languageRequirements ?? []
@@ -53,18 +72,83 @@ export function RequirementsEditor({ job }: { job: Job }) {
     sendRequirements([...requirements, { text, priority: 'must_have' }])
   }
 
+  function languagePayload(list: typeof languages): LanguageInput[] {
+    return list.map((item) => ({
+      language: item.language,
+      level: asLanguageLevel(item.level),
+      ...(item.quotedSentence ? { quotedSentence: item.quotedSentence } : {}),
+    }))
+  }
+
+  function sendLanguages(next: LanguageInput[], onSuccess?: () => void) {
+    setFormError(null)
+    patch.mutate(
+      { languageRequirements: next },
+      { onSuccess, onError: (error) => setFormError(error as ProblemBody) },
+    )
+  }
+
   function addLanguage() {
     const name = language.trim()
     if (name === '') {
+      setLanguageError(t(fieldErrorMessageId('BLANK')))
       return
     }
-    setLanguage('')
-    patch.mutate({
-      languageRequirements: [
-        ...languages.map((l) => ({ language: l.language, level: asLanguageLevel(l.level) })),
-        { language: name, level },
-      ],
+    setLanguageError(null)
+    sendLanguages([...languagePayload(languages), { language: name, level }], () => {
+      setLanguage('')
+      setLevel('basic')
     })
+  }
+
+  function startEditLanguage(item: (typeof languages)[number]) {
+    setEditingLanguageId(item.id)
+    languageReturnFocus.current = null
+    setEditLanguage(item.language)
+    setEditLevel(asLanguageLevel(item.level) ?? 'basic')
+    setLanguageError(null)
+    setFormError(null)
+  }
+
+  function cancelEditLanguage() {
+    languageReturnFocus.current = editingLanguageId
+    setEditingLanguageId(null)
+    setLanguageError(null)
+  }
+
+  function saveLanguage(id: string) {
+    const nextLanguage = editLanguage.trim()
+    if (nextLanguage === '') {
+      setLanguageError(t(fieldErrorMessageId('BLANK')))
+      return
+    }
+    setLanguageError(null)
+    const next = languages.map((item) =>
+      item.id === id
+        ? { language: nextLanguage, level: editLevel }
+        : {
+            language: item.language,
+            level: asLanguageLevel(item.level),
+            ...(item.quotedSentence ? { quotedSentence: item.quotedSentence } : {}),
+          },
+    )
+    sendLanguages(next, () => {
+      languageReturnFocus.current = id
+      setEditingLanguageId(null)
+    })
+  }
+
+  function removeLanguage(id: string) {
+    setLanguageError(null)
+    sendLanguages(
+      languages
+        .filter((item) => item.id !== id)
+        .map((item) => ({
+          language: item.language,
+          level: asLanguageLevel(item.level),
+          ...(item.quotedSentence ? { quotedSentence: item.quotedSentence } : {}),
+        })),
+    )
   }
 
   return (
@@ -77,7 +161,7 @@ export function RequirementsEditor({ job }: { job: Job }) {
           <ErrorNotice problem={formError} />
         </div>
       ) : null}
-      <div style={{ padding: 16, display: 'grid', gap: 12 }}>
+      <div style={{ padding: 16, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
         {requirements.length === 0 ? <p className="muted">{t('job.requirements.empty')}</p> : null}
         <ul className="req-list">
           {requirements.map((r) => (
@@ -142,20 +226,100 @@ export function RequirementsEditor({ job }: { job: Job }) {
       <div className="card-head">
         <h2>{t('job.languages.title')}</h2>
       </div>
-      <div style={{ padding: 16, display: 'grid', gap: 12 }}>
+      <div style={{ padding: 16, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
         {languages.length === 0 ? <p className="muted">{t('job.languages.empty')}</p> : null}
         <ul className="req-list">
-          {languages.map((l) => (
-            <li className="req-item" key={l.id}>
-              <span>{l.language}</span>
-            </li>
-          ))}
+          {languages.map((item) => {
+            const itemLevel = asLanguageLevel(item.level)
+            const editing = editingLanguageId === item.id
+            return (
+              <li className="req-item" key={item.id}>
+                {editing ? (
+                  <div className="req-add">
+                    <input
+                      className="input"
+                      type="text"
+                      aria-label={t('job.languages.editLanguage')}
+                      value={editLanguage}
+                      onChange={(event) => setEditLanguage(event.target.value)}
+                    />
+                    <select
+                      className="select"
+                      aria-label={t('job.languages.editLevel')}
+                      value={editLevel}
+                      onChange={(event) => setEditLevel(event.target.value as LanguageLevel)}
+                    >
+                      {LANGUAGE_LEVELS.map((value) => (
+                        <option key={value} value={value}>
+                          {t(LANGUAGE_LEVEL_IDS[value])}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={patch.isPending}
+                      onClick={() => saveLanguage(item.id)}
+                    >
+                      {t('job.languages.save')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={patch.isPending}
+                      onClick={cancelEditLanguage}
+                    >
+                      {t('job.languages.cancel')}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <span>
+                      {itemLevel
+                        ? t('job.languages.summary', {
+                            language: item.language,
+                            level: t(LANGUAGE_LEVEL_IDS[itemLevel]),
+                          })
+                        : item.language}
+                    </span>
+                    <div className="od-cluster">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        aria-label={t('job.languages.edit', { language: item.language })}
+                        ref={(button) => {
+                          if (button && languageReturnFocus.current === item.id) {
+                            languageReturnFocus.current = null
+                            button.focus()
+                          }
+                        }}
+                        disabled={patch.isPending}
+                        onClick={() => startEditLanguage(item)}
+                      >
+                        {t('job.field.editShort')}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={t('job.languages.remove', { language: item.language })}
+                        disabled={patch.isPending}
+                        onClick={() => removeLanguage(item.id)}
+                      >
+                        <CloseIcon />
+                      </button>
+                    </div>
+                  </>
+                )}
+              </li>
+            )
+          })}
         </ul>
         <div className="req-add">
           <input
             className="input"
             type="text"
             aria-label={t('job.languages.language')}
+            aria-invalid={languageError ? 'true' : undefined}
             placeholder={t('job.languages.placeholder')}
             value={language}
             onChange={(event) => setLanguage(event.target.value)}
@@ -166,16 +330,21 @@ export function RequirementsEditor({ job }: { job: Job }) {
             value={level}
             onChange={(event) => setLevel(event.target.value as (typeof LANGUAGE_LEVELS)[number])}
           >
-            <option value="basic">{t('job.languageLevel.basic')}</option>
-            <option value="conversational">{t('job.languageLevel.conversational')}</option>
-            <option value="proficient">{t('job.languageLevel.proficient')}</option>
-            <option value="fluent">{t('job.languageLevel.fluent')}</option>
+            {LANGUAGE_LEVELS.map((value) => (
+              <option key={value} value={value}>
+                {t(LANGUAGE_LEVEL_IDS[value])}
+              </option>
+            ))}
           </select>
-          <button type="button" className="btn btn-sm" onClick={addLanguage}>
+          <button type="button" className="btn btn-sm" disabled={patch.isPending} onClick={addLanguage}>
             {t('job.languages.add')}
           </button>
         </div>
+        {languageError ? <span className="field-error">{languageError}</span> : null}
       </div>
+      <WorkRightsEditor job={job} />
+      <GraduationEditor job={job} />
+      <ExperienceEditor job={job} />
     </section>
   )
 }

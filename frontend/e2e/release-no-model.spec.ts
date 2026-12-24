@@ -96,15 +96,19 @@ test('a graduate Job names the date it was assessed on, and an expected degree s
     data: {
       rawText: `Graduate trainee ${testInfo.project.name}-${Date.now()}\n須於過去兩年內畢業。`,
       fields: { title: 'Graduate trainee', hiringCompany: 'Fictional Harbour Ltd', experienceLevel: 'entry' },
-      graduationConditions: [
-        { acceptsExpected: false, windowKind: 'relative', relativeMonths: 24, degreeLevel: 'bachelor' },
-      ],
     },
   })
   expect(created.status()).toBe(201)
   const jobId = ((await created.json()) as { job: { id: string } }).job.id
   await skipDisclosure(page)
   await page.goto(`/jobs/${jobId}`)
+  await page.getByRole('spinbutton', { name: 'Months', exact: true }).fill('24')
+  await page.getByRole('combobox', { name: 'Degree level' }).selectOption('bachelor')
+  const added = page.waitForResponse(
+    (res) => res.request().method() === 'PATCH' && res.url().endsWith(`/jobs/${jobId}`),
+  )
+  await page.getByRole('button', { name: 'Add graduation condition' }).click()
+  expect((await added).ok()).toBeTruthy()
 
   const row = page
     .getByRole('region', { name: 'Eligibility' })

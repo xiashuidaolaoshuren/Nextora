@@ -75,7 +75,7 @@ class MatchApiTest {
 
         JsonNode match = objectMapper.readTree(response.getBody());
         assertThat(match.get("jobId").asString()).isEqualTo(jobId.toString());
-        assertThat(match.get("rulesVersion").asString()).isEqualTo("v2");
+        assertThat(match.get("rulesVersion").asString()).isEqualTo("v3");
         assertThat(match.hasNonNull("assessedAt")).isTrue();
         assertThat(match.hasNonNull("assessmentDate")).isTrue();
 
@@ -91,6 +91,47 @@ class MatchApiTest {
             assertThat(row.get("status").asString()).isEqualTo("unknown");
             assertThat(row.get("reasonCode").asString()).isEqualTo("JOB_CONDITION_NOT_STATED");
         }
+    }
+
+    @Test
+    void combinedFutureSponsorshipProhibitionNeverPassesFromStartFactOrOldStartProjection() throws Exception {
+        client().patch().uri("/api/v1/profile").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"sponsorshipToStart\":false}")
+                .retrieve().toBodilessEntity();
+        String quote = "We do not sponsor work visas at present or in the future.";
+        UUID job = insertExtractedWorkRights(quote, "sponsorship_to_start");
+        JsonNode match = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + job + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        JsonNode row = match.get("eligibility").get(0);
+        assertThat(row.get("status").asString()).isEqualTo("unknown");
+        assertThat(row.get("reasonCode").asString()).isEqualTo("QUOTE_MISMATCHES_CONDITION");
+    }
+
+    @Test
+    void negatedPermissionAndClippedPermissionNeverConflictWithNoWorkPermission() throws Exception {
+        client().patch().uri("/api/v1/profile").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"workPermission\":\"no\"}")
+                .retrieve().toBodilessEntity();
+        UUID negated = insertExtractedWorkRights(
+                "Applicants without the right to work in Hong Kong may also apply.", "work_permission");
+        UUID clipped = insertExtractedWorkRights("right to work in Hong Kong", "work_permission");
+        for (UUID job : List.of(negated, clipped)) {
+            JsonNode match = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + job + "/match")
+                    .retrieve().toEntity(String.class).getBody());
+            JsonNode row = match.get("eligibility").get(0);
+            assertThat(row.get("status").asString()).isEqualTo("unknown");
+            assertThat(row.get("reasonCode").asString()).isEqualTo("QUOTE_MISMATCHES_CONDITION");
+        }
+    }
+
+    private UUID insertExtractedWorkRights(String quote, String kind) {
+        UUID owner = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        UUID job = UUID.randomUUID();
+        jdbc.sql("INSERT INTO job (user_id,id,status,raw_text,sanitized_text,field_origins) VALUES (:u,:id,'needs_review',:q,:q,'{}'::jsonb)")
+                .param("u", owner).param("id", job).param("q", quote).update();
+        jdbc.sql("INSERT INTO job_work_rights_restriction (user_id,job_id,id,position,kind,quoted_sentence,origin) VALUES (:u,:j,:id,0,:k,:q,'extracted')")
+                .param("u", owner).param("j", job).param("id", UUID.randomUUID()).param("k", kind).param("q", quote).update();
+        return job;
     }
 
     @Test
@@ -167,7 +208,7 @@ class MatchApiTest {
         JsonNode summary = entry.get("eligibilitySummary");
         assertThat(summary.get("conflictCount").asInt()).isEqualTo(1);
         assertThat(summary.get("unknownCount").asInt()).isEqualTo(3);
-        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v2");
+        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v3");
         assertThat(summary.get("assessmentDate").asString()).isEqualTo("2026-12-01");
 
         // Edit Profile -> list reflects immediately

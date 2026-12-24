@@ -207,8 +207,14 @@ final class JobExtractionMerge {
         }
         if ("posterType".equals(key)) {
             return switch (String.valueOf(value)) {
-                case "employer" -> lower.contains("employer") || lower.contains("hiring company");
-                case "recruiter" -> lower.contains("recruit") || lower.contains("agency");
+                case "employer" -> lower.contains("employer") || lower.contains("hiring company")
+                        || quote.contains("僱主") || quote.contains("雇主");
+                case "recruiter" -> lower.contains("recruit") || lower.contains("agency")
+                        || lower.contains("headhunter") || lower.contains("staffing")
+                        || quote.contains("招聘機構") || quote.contains("招聘机构")
+                        || quote.contains("獵頭") || quote.contains("猎头")
+                        || quote.contains("人才顧問") || quote.contains("人才顾问")
+                        || quote.contains("人力資源顧問") || quote.contains("人力资源顾问");
                 case "unknown" -> lower.contains("unknown");
                 default -> false;
             };
@@ -223,16 +229,27 @@ final class JobExtractionMerge {
         }
         if ("employmentType".equals(key)) {
             return switch (String.valueOf(value)) {
-                case "full_time" -> lower.contains("full-time") || lower.contains("full time");
-                case "part_time" -> lower.contains("part-time") || lower.contains("part time");
-                case "contract" -> lower.contains("contract");
-                case "temporary" -> lower.contains("temporary") || lower.contains("temp");
-                case "internship" -> lower.contains("internship") || lower.contains("intern");
+                case "full_time" -> lower.contains("full-time") || lower.contains("full time")
+                        || quote.contains("全職") || quote.contains("全职");
+                case "part_time" -> lower.contains("part-time") || lower.contains("part time")
+                        || quote.contains("兼職") || quote.contains("兼职");
+                case "contract" -> lower.contains("contract") || quote.contains("合約")
+                        || quote.contains("合约") || quote.contains("合同");
+                case "temporary" -> lower.contains("temporary") || lower.contains("temp")
+                        || quote.contains("臨時") || quote.contains("临时") || quote.contains("短期");
+                case "internship" -> lower.contains("internship") || lower.contains("intern")
+                        || quote.contains("實習") || quote.contains("实习");
                 default -> false;
             };
         }
         if ("experienceLevel".equals(key)) return lower.contains(String.valueOf(value));
-        if ("deadline".equals(key)) return quote.contains(String.valueOf(value));
+        if ("deadline".equals(key)) {
+            try {
+                return LocalDate.parse(String.valueOf(value)).equals(JobConditionParser.uniqueExplicitDate(quote));
+            } catch (DateTimeParseException e) {
+                return false;
+            }
+        }
         if (value instanceof Integer number) {
             return quote.replace(",", "").contains(String.valueOf(number));
         }
@@ -463,7 +480,8 @@ final class JobExtractionMerge {
 
     private static JobReviewView reviewOnly(String field, Object proposal, String quote, String raw, String reason) {
         SourceQuoteVerifier.Verification v = SourceQuoteVerifier.verify(raw, quote);
-        return new JobReviewView(field, "extracted", "needs_review", v.status(), v.quote(), null,
+        SourceSpanView span = v.verified() ? new SourceSpanView(v.span().start(), v.span().end()) : null;
+        return new JobReviewView(field, "extracted", "needs_review", v.status(), v.quote(), span,
                 reason, null, proposal);
     }
 

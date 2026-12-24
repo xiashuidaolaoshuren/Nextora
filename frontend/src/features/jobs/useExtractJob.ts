@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { issueConfirmation } from '../common/confirmation'
+import { invalidateAssessments } from '../matching/assessmentQueries'
 import { jobQueryKey } from './useJob'
 
 // One explicit extraction attempt. A retry of the same attempt reuses its action id and token, so the server can replay.
@@ -37,13 +38,28 @@ export function useExtractJob(
         }
         throw error
       }
-      // A recorded failure or interruption is terminal for this action: a deliberate retry gets a new one.
-      if (data?.disposition === 'failed' || data?.disposition === 'interrupted') {
+      // Every recorded result, including a replay, is terminal for this action: a later deliberate Send gets a new one.
+      if (
+        data?.replayed ||
+        data?.disposition === 'completed' ||
+        data?.disposition === 'discarded' ||
+        data?.disposition === 'failed' ||
+        data?.disposition === 'interrupted'
+      ) {
         attempt.current = null
       }
       return data
     },
-    // The Job is re-read from the server rather than written from the result, so a newer edit is never overwritten.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: jobQueryKey(jobId) }),
+    // The Job and everything derived from it are re-read from the server, never written from the result.
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: jobQueryKey(jobId) }),
+        queryClient.cancelQueries({ queryKey: ['match', jobId] }),
+      ])
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: jobQueryKey(jobId) }),
+        invalidateAssessments(queryClient),
+      ])
+    },
   })
 }

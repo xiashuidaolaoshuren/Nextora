@@ -33,6 +33,98 @@ class JobExtractionMergeTest {
     }
 
     @Test
+    void reviewOnlyProposalKeepsVerifiedSpanWithoutPromotingItsValue() {
+        Job current = job(Map.of("title", "manual"), List.of(), "Candidate Title", null, List.of());
+        ExtractionDraft d = draft(new Quoted<>("Model Title", "Title: Engineer"), null, null, null, List.of(), List.of());
+        var result = JobExtractionMerge.merge(current, d);
+        assertThat(result.fields().title()).isEqualTo("Candidate Title");
+        var review = result.reviews().stream().filter(r -> r.field().equals("title")).findFirst().orElseThrow();
+        assertThat(review.reviewState()).isEqualTo("needs_review");
+        assertThat(review.quoteStatus()).isEqualTo("verified");
+        assertThat(review.span()).isNotNull();
+        assertThat(RAW.substring(review.span().start(), review.span().end())).isEqualTo("Title: Engineer");
+    }
+
+    @Test
+    void extractionSupportsChinesePosterAndEmploymentMarkersWithoutGuessing() {
+        String raw = "招聘機構：虛構人才顧問有限公司\r\n客戶：虛構海港服務有限公司\r\n職位：見習顧問\r\n全職\r\nHiring Company: Fictional Direct Ltd";
+        Instant now = Instant.parse("2026-12-01T00:00:00Z");
+        Job current = new Job(UUID.randomUUID(), raw, null, raw, "manual", null, null, null, null, null, null,
+                null, null, null, null, null, Map.of(), List.of(), List.of(), 1, List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), now, now);
+        ExtractionDraft d = new ExtractionDraft(
+                new Quoted<>("見習顧問", "職位：見習顧問"),
+                new Quoted<>("虛構海港服務有限公司", "客戶：虛構海港服務有限公司"),
+                new Quoted<>("虛構人才顧問有限公司", "招聘機構：虛構人才顧問有限公司"),
+                new Quoted<>("recruiter", "招聘機構：虛構人才顧問有限公司"),
+                null, null, null, null, null, new Quoted<>("full_time", "全職"), null, List.of(), List.of());
+        var result = JobExtractionMerge.merge(current, d);
+        assertThat(result.fields().posterType()).isEqualTo("recruiter");
+        assertThat(result.fields().posterName()).isEqualTo("虛構人才顧問有限公司");
+        assertThat(result.fields().hiringCompany()).isEqualTo("虛構海港服務有限公司");
+        assertThat(result.fields().employmentType()).isEqualTo("full_time");
+        assertThat(result.reviews()).noneMatch(r -> r.reviewState().equals("needs_review"));
+
+        ExtractionDraft wrong = new ExtractionDraft(null,
+                new Quoted<>("Fictional Direct Ltd", "Hiring Company: Fictional Direct Ltd"),
+                new Quoted<>("Fictional Direct Ltd", "Hiring Company: Fictional Direct Ltd"),
+                new Quoted<>("recruiter", "Hiring Company: Fictional Direct Ltd"),
+                null, null, null, null, null, new Quoted<>("full_time", "Hiring Company: Fictional Direct Ltd"),
+                null, List.of(), List.of());
+        var wrongResult = JobExtractionMerge.merge(current, wrong);
+        assertThat(wrongResult.fields().posterType()).isNull();
+        assertThat(wrongResult.fields().employmentType()).isNull();
+    }
+
+    @Test
+    void extractionAcceptsOnlyOneUnambiguousRealDateForDeadline() {
+        String raw = "Application deadline: 31 January 2027. Second date: 30 January 2027. Impossible: 31 February 2027.";
+        Instant now = Instant.parse("2026-12-01T00:00:00Z");
+        Job current = new Job(UUID.randomUUID(), raw, null, raw, "manual", null, null, null, null, null, null,
+                null, null, null, null, null, Map.of(), List.of(), List.of(), 1, List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), now, now);
+        ExtractionDraft valid = new ExtractionDraft(null, null, null, null, null, null, null, null,
+                new Quoted<>("2027-01-31", "31 January 2027"), null, null, List.of(), List.of());
+        var accepted = JobExtractionMerge.merge(current, valid);
+        assertThat(accepted.fields().deadline()).isEqualTo("2027-01-31");
+        assertThat(accepted.reviews()).anyMatch(r -> r.field().equals("deadline") && r.reviewState().equals("accepted"));
+
+        ExtractionDraft ambiguous = new ExtractionDraft(null, null, null, null, null, null, null, null,
+                new Quoted<>("2027-01-30", "31 January 2027 to 30 January 2027"), null, null, List.of(), List.of());
+        var rejected = JobExtractionMerge.merge(current, ambiguous);
+        assertThat(rejected.fields().deadline()).isNull();
+        assertThat(rejected.reviews()).anyMatch(r -> r.field().equals("deadline")
+                && r.reviewState().equals("needs_review") && r.quoteStatus().equals("unverified"));
+
+        ExtractionDraft impossible = new ExtractionDraft(null, null, null, null, null, null, null, null,
+                new Quoted<>("2027-02-31", "31 February 2027"), null, null, List.of(), List.of());
+        var impossibleResult = JobExtractionMerge.merge(current, impossible);
+        assertThat(impossibleResult.fields().deadline()).isNull();
+        assertThat(impossibleResult.reviews()).anyMatch(r -> r.field().equals("deadline")
+                && r.reasonCode().equals("INVALID_EXTRACTED_VALUE"));
+    }
+
+    @Test
+    void extractionRetainsExplicitReferenceDateDegreeAndExpectedPolicy() {
+        String raw = "Master's graduates within two years before 1 September 2026 may apply; expected graduation accepted.";
+        Instant now = Instant.parse("2026-12-01T00:00:00Z");
+        Job current = new Job(UUID.randomUUID(), raw, null, raw, "manual", null, null, null, null, null, null,
+                null, null, null, null, null, Map.of(), List.of(), List.of(), 1, List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), now, now);
+        ExtractionDraft d = draft(null, null, null, null,
+                List.of(new Condition("graduation", "Relative graduation",
+                        "Master's graduates within two years before 1 September 2026 may apply; expected graduation accepted.")),
+                List.of());
+        var result = JobExtractionMerge.merge(current, d);
+        assertThat(result.graduationConditions()).singleElement().satisfies(condition -> {
+            assertThat(condition.relativeMonths()).isEqualTo(24);
+            assertThat(condition.referenceDate()).isEqualTo("2026-09-01");
+            assertThat(condition.degreeLevel()).isEqualTo("master");
+            assertThat(condition.acceptsExpected()).isTrue();
+        });
+    }
+
+    @Test
     void separatesPosterFromHiringCompanyAndRejectsUnsupportedAttribution() {
         ExtractionDraft d = draft(new Quoted<>("Engineer", "Title: Engineer"),
                 new Quoted<>("recruiter", "Recruiter: Bright Agency"),

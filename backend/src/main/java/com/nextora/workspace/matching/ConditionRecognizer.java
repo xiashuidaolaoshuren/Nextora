@@ -1,5 +1,7 @@
 package com.nextora.workspace.matching;
 
+import com.nextora.workspace.job.JobConditionParser;
+import com.nextora.workspace.job.SourceQuoteVerifier;
 import com.nextora.workspace.job.JobDtos.ExperienceCapView;
 import com.nextora.workspace.job.JobDtos.GraduationConditionView;
 import com.nextora.workspace.job.JobDtos.LanguageRequirementView;
@@ -9,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -72,15 +75,21 @@ final class ConditionRecognizer {
             return new RecognitionResult(false, quoteStatus, "QUOTE_NOT_VERBATIM");
         }
         String q = cond.quotedSentence();
-        String lower = q.toLowerCase(Locale.ROOT);
-        if (hasOptionalMarker(q, lower)) {
-            return new RecognitionResult(false, quoteStatus, "OPTIONAL_OR_INVITATION_CLAUSE");
+        if (!SourceQuoteVerifier.verify(rawText, q).verified()) {
+            return new RecognitionResult(false, quoteStatus, "QUOTE_NOT_VERBATIM");
         }
-        if (hasContradiction(q, lower)) {
-            return new RecognitionResult(false, quoteStatus, "QUOTE_CONTRADICTS_CONDITION");
+        String claim = switch (String.valueOf(cond.kind())) {
+            case "permanent_residency" -> "Permanent residency";
+            case "work_permission" -> "Work permission";
+            case "no_sponsorship_now_or_future" -> "No sponsorship now or in the future";
+            default -> "Sponsorship";
+        };
+        JobConditionParser.Parsed parsed = JobConditionParser.parse("work_rights", claim, q);
+        if (!parsed.parsed() || !(parsed.value() instanceof JobConditionParser.WorkRights workRights)) {
+            return new RecognitionResult(false, quoteStatus,
+                    parsed.reasonCode() == null ? "QUOTE_MISMATCHES_CONDITION" : parsed.reasonCode());
         }
-        String recognizedKind = recognizeWorkRightsKind(q, lower);
-        if (recognizedKind == null || !recognizedKind.equals(cond.kind())) {
+        if (!workRights.kind().equals(cond.kind())) {
             return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
         }
         return new RecognitionResult(true, quoteStatus, null);
@@ -130,26 +139,29 @@ final class ConditionRecognizer {
             return new RecognitionResult(false, quoteStatus, "QUOTE_NOT_VERBATIM");
         }
         String q = cond.quotedSentence();
-        String lower = q.toLowerCase(Locale.ROOT);
-        if (hasOptionalMarker(q, lower)) {
-            return new RecognitionResult(false, quoteStatus, "OPTIONAL_OR_INVITATION_CLAUSE");
+        if (!SourceQuoteVerifier.verify(rawText, q).verified()) {
+            return new RecognitionResult(false, quoteStatus, "QUOTE_NOT_VERBATIM");
         }
-        if ("cohort".equals(cond.windowKind())) {
-            Matcher english = Pattern.compile("(?i)(?:(?:only|must be|limited to)\\s+(20\\d{2})\\s+graduates?|(20\\d{2})\\s+graduates?\\s+only)").matcher(q);
-            Matcher chinese = Pattern.compile("只限(20\\d{2})年畢業生").matcher(q);
-            Matcher match = english.find() ? english : chinese.find() ? chinese : null;
-            String year = match == null ? null : match.group(1) != null ? match.group(1) : match.group(2);
-            if (year == null || cond.cohortYear() == null || Integer.parseInt(year) != cond.cohortYear()) {
+        JobConditionParser.Parsed parsed = JobConditionParser.parse("graduation", "", q);
+        if (!parsed.parsed() || !(parsed.value() instanceof JobConditionParser.Graduation graduation)) {
+            return new RecognitionResult(false, quoteStatus,
+                    parsed.reasonCode() == null ? "QUOTE_MISMATCHES_CONDITION" : parsed.reasonCode());
+        }
+        if (!Objects.equals(cond.windowKind(), graduation.windowKind())
+                || cond.acceptsExpected() != graduation.acceptsExpected()
+                || !Objects.equals(cond.degreeLevel(), graduation.degreeLevel())) {
+            return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
+        }
+        if ("cohort".equals(graduation.windowKind())) {
+            if (!Objects.equals(cond.cohortYear(), graduation.cohortYear())) {
                 return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
             }
             return new RecognitionResult(true, quoteStatus, null);
         }
-        if ("relative".equals(cond.windowKind())) {
-            Integer months = extractMonths(q, lower);
-            if (months == null || cond.relativeMonths() == null || !months.equals(cond.relativeMonths())) {
-                return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
-            }
-            if (!lower.contains("graduat") && !q.contains("畢業")) {
+        if ("relative".equals(graduation.windowKind())) {
+            if (!Objects.equals(cond.relativeMonths(), graduation.relativeMonths())
+                    || !Objects.equals(cond.referenceDate(), graduation.referenceDate())
+                    || !Objects.equals(cond.referenceEvent(), graduation.referenceEvent())) {
                 return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
             }
             return new RecognitionResult(true, quoteStatus, null);
@@ -165,27 +177,17 @@ final class ConditionRecognizer {
         if (!"verified".equals(quoteStatus)) {
             return new RecognitionResult(false, quoteStatus, "QUOTE_NOT_VERBATIM");
         }
-        String q = cond.quotedSentence();
-        String lower = q.toLowerCase(Locale.ROOT);
-        if (hasOptionalMarker(q, lower)) {
-            return new RecognitionResult(false, quoteStatus, "OPTIONAL_OR_INVITATION_CLAUSE");
-        }
-        if (lower.contains("post-grad") || lower.contains("post graduation") || q.contains("畢業後")) {
-            return new RecognitionResult(false, quoteStatus, "INCOMPARABLE_EXPERIENCE_SCOPE");
-        }
-        boolean hasTotalFullTime = TOTAL_FULL_TIME_PATTERN.matcher(lower).find()
-                || TOTAL_FULL_TIME_ZH_PATTERN.matcher(q).find();
-        boolean hasCap = lower.contains("no more than") || lower.contains("maximum") || lower.contains("at most")
-                || lower.contains("up to") || q.contains("不超過") || q.contains("不得超過") || q.contains("最多");
-        if (!hasTotalFullTime || !hasCap) {
-            return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
-        }
-        Integer months = extractMonths(q, lower);
-        if (months == null || months != cond.maxMonths()) {
-            return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
-        }
         if (!"total_full_time".equals(cond.scope())) {
             return new RecognitionResult(false, quoteStatus, "INCOMPARABLE_EXPERIENCE_SCOPE");
+        }
+        JobConditionParser.Parsed parsed = JobConditionParser.parse(
+                "experience_cap", cond.maxMonths() + " months", cond.quotedSentence());
+        if (!parsed.parsed() || !(parsed.value() instanceof JobConditionParser.ExperienceCap cap)) {
+            return new RecognitionResult(false, quoteStatus,
+                    parsed.reasonCode() == null ? "QUOTE_MISMATCHES_CONDITION" : parsed.reasonCode());
+        }
+        if (cap.maxMonths() != cond.maxMonths() || !"total_full_time".equals(cap.scope())) {
+            return new RecognitionResult(false, quoteStatus, "QUOTE_MISMATCHES_CONDITION");
         }
         return new RecognitionResult(true, quoteStatus, null);
     }

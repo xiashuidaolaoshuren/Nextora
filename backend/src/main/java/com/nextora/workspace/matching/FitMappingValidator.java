@@ -15,8 +15,10 @@ import static com.nextora.workspace.matching.MatchDtos.FitMappingView;
 public final class FitMappingValidator {
 
     private static final Pattern AGGREGATE_JUDGMENT = Pattern.compile(
-            "(?i)(\\b(?:fit\\s+)?score\\b|\\b(?:fit|overall|aggregate|support)\\s+band\\b|"
-                    + "\\bpercentage\\b|\\bpercent\\b|\\d\\s*%)");
+            "(?i)(\\b(?:fit\\s+)?score\\b|\\b(?:fit|overall|aggregate|support|suitability)\\s+band\\b|"
+                    + "\\bpercentage\\b|\\bsuitability\\b|\\b(?:fit|match)\\s+rating\\b|\\bprobability\\b)");
+    private static final Pattern PERCENT_MENTION = Pattern.compile("(?i)%|\\bpercent\\b");
+    private static final Pattern LETTER_WORD = Pattern.compile("\\p{L}{2,}");
 
     private FitMappingValidator() {}
 
@@ -44,7 +46,7 @@ public final class FitMappingValidator {
             }
             if ("none".equals(mapping.support())) {
                 rows.add(mapping.evidenceIds().isEmpty()
-                        ? validated(requirement.id(), "none", List.of(), mapping.note())
+                        ? validated(source, requirement.id(), "none", List.of(), mapping.note())
                         : invalid(requirement.id(), "FIT_CITATION_INVALID"));
                 continue;
             }
@@ -53,18 +55,36 @@ public final class FitMappingValidator {
                 rows.add(invalid(requirement.id(), "FIT_CITATION_INVALID"));
                 continue;
             }
-            rows.add(validated(requirement.id(), mapping.support(), mapping.evidenceIds(), mapping.note()));
+            rows.add(validated(source, requirement.id(), mapping.support(), mapping.evidenceIds(), mapping.note()));
         }
         return List.copyOf(rows);
     }
 
-    private static FitMappingView validated(UUID requirementId, String support, List<UUID> evidenceIds, String note) {
+    private static FitMappingView validated(FitSource source, UUID requirementId, String support,
+                                             List<UUID> evidenceIds, String note) {
         String trimmed = note == null ? null : note.trim();
         if (trimmed == null || trimmed.isEmpty() || trimmed.length() > 500
                 || AGGREGATE_JUDGMENT.matcher(trimmed).find()) {
             return invalid(requirementId, "FIT_NOTE_INVALID");
         }
+        if (PERCENT_MENTION.matcher(trimmed).find()
+                && !isVerifiedFactualMetricQuote(source, evidenceIds, trimmed)) {
+            return invalid(requirementId, "FIT_NOTE_INVALID");
+        }
         return new FitMappingView(requirementId, support, evidenceIds, trimmed, null);
+    }
+
+    private static boolean isVerifiedFactualMetricQuote(FitSource source, List<UUID> evidenceIds, String note) {
+        if (evidenceIds.isEmpty() || LETTER_WORD.matcher(note).results().count() < 3) {
+            return false;
+        }
+        for (FitSource.Claim claim : source.evidence()) {
+            if (!evidenceIds.contains(claim.id())) continue;
+            if (claim.title().contains(note) || claim.description().contains(note)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static FitMappingView invalid(UUID requirementId, String reasonCode) {

@@ -77,6 +77,11 @@ public class JobService {
                         : new JobTextPolicy.SanitizeResult(null, List.of());
         JobFields fields = request.fields();
         Map<String, String> origins = originsFromFields(fields);
+        recordListOrigins(origins, "requirements", request.requirements());
+        recordListOrigins(origins, "languageRequirements", request.languageRequirements());
+        recordListOrigins(origins, "workRightsRestrictions", request.workRightsRestrictions());
+        recordListOrigins(origins, "graduationConditions", request.graduationConditions());
+        recordListOrigins(origins, "experienceCaps", request.experienceCaps());
 
         return ownerWorkGate.inOwnerTransaction(() -> {
             List<JobSummary> dupes = repository.findDuplicatesByKey(userId, duplicateKey, jobId);
@@ -355,6 +360,12 @@ public class JobService {
 
     private static void recordScalar(String name, Object value, Map<String, String> m) {
         if (value != null) {
+            m.put(name, "manual");
+        }
+    }
+
+    private static void recordListOrigins(Map<String, String> m, String name, Object supplied) {
+        if (supplied != null) {
             m.put(name, "manual");
         }
     }

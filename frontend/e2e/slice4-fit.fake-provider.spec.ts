@@ -8,7 +8,11 @@ const SUPPORT = { direct: 'Direct', transferable: 'Transferable', none: 'None' }
 
 async function seed(page: Page, stamp: string): Promise<string> {
   const evidence = await page.request.post('/api/v1/evidence', {
-    data: { kind: 'skill', title: `SQL reporting ${stamp}`, description: 'Built weekly SQL sales reports.' },
+    data: {
+      kind: 'skill',
+      title: `SQL reporting ${stamp}`,
+      description: 'Built weekly SQL sales reports. Raised sales by 20% in one year.',
+    },
   })
   expect(evidence.status()).toBe(201)
   const job = await page.request.post('/api/v1/jobs', {
@@ -78,7 +82,9 @@ test('fit is checked on request, cites evidence, goes stale on an edit and never
     const text = job.requirements.find((requirement) => requirement.id === requirementId)?.text ?? ''
     await expect(rows.filter({ hasText: text }).getByText(SUPPORT[support], { exact: true })).toBeVisible()
   }
-  expect(await fit.innerText()).not.toMatch(/\d\s*%|\d+\s*\/\s*\d+|\bband\b/i)
+  const fitText = await fit.innerText()
+  expect(fitText).toContain('Raised sales by 20% in one year.')
+  expect(fitText).not.toMatch(/\b(?:fit\s+)?score\b|\bband\b|\d+\s*\/\s*\d+/i)
 
   // 3. A citation opens the Evidence Item it names.
   const citation = rows.filter({ has: page.getByText('Direct', { exact: true }) }).getByRole('link')
@@ -96,6 +102,28 @@ test('fit is checked on request, cites evidence, goes stale on an edit and never
   await expect(fit.getByText('Your confirmed evidence changed.')).toBeVisible()
   await expect(fit.getByText('Direct', { exact: true })).toHaveCount(0)
   expect(await providerCalls(page)).toBe(before + 1)
+})
+
+test('a deliberate refresh after a completed check uses a new grant and calls the provider again', async ({ page }) => {
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+  await skipDisclosure(page)
+  const { provider } = await activeModel(page)
+  const jobId = await seed(page, stamp)
+  await page.goto(`/jobs/${jobId}`)
+  const fit = page.getByRole('region', { name: 'Evidence fit' })
+
+  await send(page, provider, 'Check')
+  await expect(fit.getByText('Current', { exact: true })).toBeVisible()
+  const afterFirst = await providerCalls(page)
+
+  await send(page, provider, 'Refresh')
+  await expect.poll(() => providerCalls(page)).toBe(afterFirst + 1)
+  await expect(fit.getByText('Current', { exact: true })).toBeVisible()
+
+  // A third deliberate refresh is another fresh action rather than a replay of the second.
+  await send(page, provider, 'Refresh')
+  await expect.poll(() => providerCalls(page)).toBe(afterFirst + 2)
+  await expect(fit.getByText('Current', { exact: true })).toBeVisible()
 })
 
 test('a reply that arrives after the inputs changed is not applied and not asked for again', async ({ page }) => {
