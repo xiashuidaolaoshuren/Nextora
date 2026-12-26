@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { ProblemBody } from '../../api/problem'
 import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { CloseIcon } from '../../ui/icons'
 import type { Job } from './jobVm'
-import { PendingListReviews } from './PendingListReviews'
+import { PendingListReviews, type PendingSuggestion } from './PendingListReviews'
+import { SuggestionForm } from './SuggestionForm'
 import { useJobPatch } from './useJobPatch'
 
 const WORK_RIGHTS_KINDS = [
@@ -27,6 +28,46 @@ type WorkRightsInput = {
   kind: WorkRightsKind
   timing?: string | null
   quotedSentence?: string | null
+}
+
+function WorkRightsSuggestion({
+  jobId,
+  suggestion,
+  existing,
+}: {
+  jobId: string
+  suggestion: PendingSuggestion
+  existing: WorkRightsInput[]
+}) {
+  const t = useT()
+  const [kind, setKind] = useState<'' | WorkRightsKind>('')
+  return (
+    <SuggestionForm
+      jobId={jobId}
+      suggestion={suggestion}
+      build={(quote) =>
+        kind === ''
+          ? t('job.suggestion.incomplete')
+          : { workRightsRestrictions: [...existing, { kind, ...(quote ? { quotedSentence: quote } : {}) }] }
+      }
+    >
+      <div className="req-add">
+        <select
+          className="select"
+          aria-label={t('job.workRights.kindLabel')}
+          value={kind}
+          onChange={(event) => setKind(event.target.value as '' | WorkRightsKind)}
+        >
+          <option value="">{t('job.suggestion.choose')}</option>
+          {WORK_RIGHTS_KINDS.map((value) => (
+            <option key={value} value={value}>
+              {t(WORK_RIGHTS_KIND_IDS[value])}
+            </option>
+          ))}
+        </select>
+      </div>
+    </SuggestionForm>
+  )
 }
 
 export function WorkRightsEditor({ job }: { job: Job }) {
@@ -207,7 +248,18 @@ export function WorkRightsEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
-        <PendingListReviews job={job} field="workRightsRestrictions" />
+        <PendingListReviews
+          job={job}
+          field="workRightsRestrictions"
+          renderForm={(suggestion) => (
+            <WorkRightsSuggestion
+              key={suggestion.itemId}
+              jobId={job.id}
+              suggestion={suggestion}
+              existing={payload(conditions)}
+            />
+          )}
+        />
         <div className="req-add">
           <select
             className="select"
@@ -274,7 +326,8 @@ type GraduationInput = {
 
 type GraduationDraft = {
   acceptsExpected: boolean
-  windowKind: WindowKind
+  // Blank only while turning a suggestion into a condition, where nothing is preselected.
+  windowKind: '' | WindowKind
   relativeMonths: string
   cohortYear: string
   dateFrom: string
@@ -330,6 +383,16 @@ function normalizeGraduation(item: NonNullable<Job['graduationConditions']>[numb
   return input
 }
 
+// Holds the blank draft of one suggestion's form.
+function GraduationSuggestion({
+  children,
+}: {
+  children: (draft: GraduationDraft, setDraft: (next: GraduationDraft) => void) => ReactNode
+}) {
+  const [draft, setDraft] = useState<GraduationDraft>({ ...EMPTY_GRADUATION, windowKind: '' })
+  return children(draft, setDraft)
+}
+
 export function GraduationEditor({ job }: { job: Job }) {
   const t = useT()
   const patch = useJobPatch(job.id)
@@ -342,6 +405,9 @@ export function GraduationEditor({ job }: { job: Job }) {
   const returnFocus = useRef<string | null>(null)
 
   function validate(draft: GraduationDraft): string | null {
+    if (draft.windowKind === '') {
+      return t('job.suggestion.incomplete')
+    }
     if (draft.windowKind === 'relative') {
       const months = Number(draft.relativeMonths)
       if (draft.relativeMonths.trim() === '' || !Number.isInteger(months) || months < 0) {
@@ -363,7 +429,8 @@ export function GraduationEditor({ job }: { job: Job }) {
   function inputFromDraft(draft: GraduationDraft, quotedSentence?: string): GraduationInput {
     const input: GraduationInput = {
       acceptsExpected: draft.acceptsExpected,
-      windowKind: draft.windowKind,
+      // validate() has rejected a blank window before this runs.
+      windowKind: draft.windowKind as WindowKind,
     }
     if (draft.windowKind === 'relative') {
       input.relativeMonths = Number(draft.relativeMonths)
@@ -467,6 +534,7 @@ export function GraduationEditor({ job }: { job: Job }) {
           value={draft.windowKind}
           onChange={(event) => setDraft({ ...draft, windowKind: event.target.value as WindowKind })}
         >
+          {draft.windowKind === '' ? <option value="">{t('job.suggestion.choose')}</option> : null}
           {WINDOW_KINDS.map((value) => (
             <option key={value} value={value}>
               {t(WINDOW_IDS[value])}
@@ -624,7 +692,27 @@ export function GraduationEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
-        <PendingListReviews job={job} field="graduationConditions" />
+        <PendingListReviews
+          job={job}
+          field="graduationConditions"
+          renderForm={(suggestion) => (
+            <GraduationSuggestion key={suggestion.itemId}>
+              {(draft, setDraft) => (
+                <SuggestionForm
+                  jobId={job.id}
+                  suggestion={suggestion}
+                  build={(quote) =>
+                    validate(draft) ?? {
+                      graduationConditions: [...conditions.map(normalizeGraduation), inputFromDraft(draft, quote)],
+                    }
+                  }
+                >
+                  {fields(draft, setDraft)}
+                </SuggestionForm>
+              )}
+            </GraduationSuggestion>
+          )}
+        />
         {editingId === null ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
             {fields(addDraft, setAddDraft)}
@@ -647,6 +735,55 @@ type ExperienceInput = {
   quotedSentence?: string | null
 }
 type ExperienceScopeChoice = 'total_full_time' | 'other'
+
+function ExperienceSuggestion({
+  jobId,
+  suggestion,
+  existing,
+}: {
+  jobId: string
+  suggestion: PendingSuggestion
+  existing: ExperienceInput[]
+}) {
+  const t = useT()
+  const [months, setMonths] = useState('')
+  const [scope, setScope] = useState<'' | ExperienceScopeChoice>('')
+  return (
+    <SuggestionForm
+      jobId={jobId}
+      suggestion={suggestion}
+      build={(quote) => {
+        const value = Number(months)
+        if (months.trim() === '' || !Number.isInteger(value) || value < 0) return t('job.experience.invalidMonths')
+        if (scope === '') return t('job.suggestion.incomplete')
+        return {
+          experienceCaps: [...existing, { maxMonths: value, scope, ...(quote ? { quotedSentence: quote } : {}) }],
+        }
+      }}
+    >
+      <div className="req-add">
+        <input
+          className="input"
+          type="number"
+          min={0}
+          aria-label={t('job.experience.maxMonths')}
+          value={months}
+          onChange={(event) => setMonths(event.target.value)}
+        />
+        <select
+          className="select"
+          aria-label={t('job.experience.scope')}
+          value={scope}
+          onChange={(event) => setScope(event.target.value as '' | ExperienceScopeChoice)}
+        >
+          <option value="">{t('job.suggestion.choose')}</option>
+          <option value="total_full_time">{t('job.experience.scope.total_full_time')}</option>
+          <option value="other">{t('job.experience.scope.other')}</option>
+        </select>
+      </div>
+    </SuggestionForm>
+  )
+}
 
 export function ExperienceEditor({ job }: { job: Job }) {
   const t = useT()
@@ -840,7 +977,18 @@ export function ExperienceEditor({ job }: { job: Job }) {
             </li>
           ))}
         </ul>
-        <PendingListReviews job={job} field="experienceCaps" />
+        <PendingListReviews
+          job={job}
+          field="experienceCaps"
+          renderForm={(suggestion) => (
+            <ExperienceSuggestion
+              key={suggestion.itemId}
+              jobId={job.id}
+              suggestion={suggestion}
+              existing={conditions.map(normalizeExperience)}
+            />
+          )}
+        />
         {editingId === null ? (
           <div className="req-add">
             <input

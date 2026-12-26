@@ -85,6 +85,23 @@ test('a mixed-language Job is extracted on request, quotes lead to the original 
   await expect(employment).toContainText('Not found in the original text')
   await expect(employment.getByRole('button', { name: /quote in the original text/ })).toHaveCount(0)
 
+  // The written-English line cannot be checked as it stands, so it stays a suggestion until the Candidate uses it.
+  const eligibility = page.getByRole('region', { name: 'Eligibility' })
+  await expect(eligibility).toContainText('Suggested from the ad. Not checked until you confirm it.')
+  await eligibility.getByRole('button', { name: 'Use suggestion: 良好英語 Good written English' }).click()
+  const form = page.getByRole('group', { name: 'Add this condition' })
+  await expect(form.getByLabel('Language', { exact: true })).toBeFocused()
+  await form.getByLabel('Language', { exact: true }).fill('english')
+  await form.getByLabel('Level', { exact: true }).selectOption('fluent')
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: test.info().outputPath('suggestion-form.png'), fullPage: true })
+  await form.getByRole('button', { name: 'Add condition' }).click()
+  await expect(form).toBeHidden()
+  await expect(eligibility).not.toContainText('Suggested from the ad.')
+  await expect(eligibility).toContainText('Language · english')
+  expect(await providerCalls(page)).toBe(callsBefore + 1)
+
   // 5. A manual correction is kept and marked as the Candidate's edit.
   await title.getByRole('button', { name: 'Edit Title' }).click()
   await title.getByLabel('Title', { exact: true }).fill('Graduate Data Analyst')

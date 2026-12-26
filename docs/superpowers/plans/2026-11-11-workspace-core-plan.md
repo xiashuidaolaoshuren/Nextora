@@ -31,9 +31,9 @@
 
 | Family | Supported comparison | Must remain unknown / never become a failure by inference |
 |---|---|---|
-| HK work rights | Explicit permanent-residency requirement (e.g. “Hong Kong permanent residents only” / “只限香港永久性居民”); explicit current permission; explicit employer sponsorship **to start**. Evaluate each against its own self-reported fact. For a combined no-sponsorship-now-or-future condition, assess a definite start contradiction if known, but never infer a future fact or report a full pass from start alone. | HKID alone, visa labels or notes, restricted permission when its effect cannot be established, and unspecified or solely future sponsorship. |
-| Languages | Recognized language and level, including Cantonese, English and Mandarin; compare only matching scope and a shared ordered level (e.g. basic, conversational, proficient, fluent). Define deliberate EN/ZH phrase-to-level mappings and test their equality boundaries. | Omitted languages, incomparable notions of proficiency, and requirements with unsupported modality or qualifiers. |
-| Graduation | Explicit cohorts, date ranges and recognizable relative windows (e.g. “graduated within the past two years” / “須於過去兩年內畢業”). Select most recent completed degree in scope; consider expected dates only if explicitly allowed. Honor an explicit reference date or resolvable event; otherwise only an unstated reference falls back to HK assessment date. For month precision, assess the entire possible date interval. | Invitations or vague recency, a named event with no date, only expected graduation when completion is required, and a month that straddles a cutoff. An expected date never becomes completed when time passes. |
+| HK work rights | Explicit permanent-residency requirement (e.g. “Hong Kong permanent residents only” / “只限香港永久性居民”); explicit current permission; explicit employer sponsorship **to start**. Evaluate each against its own self-reported fact. For a combined no-sponsorship-now-or-future condition, assess a definite start contradiction if known, but never infer a future fact or report a full pass from start alone. | HKID alone (the *Permanent* Identity Card explicitly required does count), permanent residency offered as one of several alternatives, visa labels or notes, restricted permission when its effect cannot be established, and unspecified or solely future sponsorship. |
+| Languages | Recognized language and level, including Cantonese, English and Mandarin; compare only matching scope and a shared ordered level (e.g. basic, conversational, proficient, fluent). Define deliberate EN/ZH phrase-to-level mappings and test their equality boundaries. One quote may state several languages; each with a clear level becomes its own condition. | Omitted languages, incomparable notions of proficiency, requirements with unsupported modality or qualifiers, generic “Chinese”/中文, and “A or B” language alternatives. |
+| Graduation | Explicit cohorts, date ranges (including consecutive years such as “graduated in 2024 or 2025”) and recognizable relative windows (e.g. “graduated within the past two years” / “須於過去兩年內畢業”). Select most recent completed degree in scope; consider expected dates only if explicitly allowed. Honor an explicit reference date or resolvable event; otherwise only an unstated reference falls back to HK assessment date. For month precision, assess the entire possible date interval. | Invitations or vague recency (including 應屆畢業生 without a year), non-consecutive years, “or later”, a named event with no date, only expected graduation when completion is required, and a month that straddles a cutoff. An expected date never becomes completed when time passes. |
 | Full-time Work Experience | Explicit comparable inclusive total caps (e.g. “no more than two years of full-time work experience” / “全職工作經驗不得超過兩年”). Compare total months, including zero; exactly 24 months passes a two-year cap. | Post-graduation or role-specific totals when the profile cannot establish comparability. Ordinary minima and level descriptions are informational, not v1 eligibility caps. |
 | Preference Match | Separate `match`, `mismatch`, or `unknown` results, including desired level versus the Job's explicit level. For comparable salary range, all at/above floor matches and all below mismatches. | A missing or partially comparable value never becomes an eligibility result; graduation and experience never set desired level. |
 
@@ -487,6 +487,26 @@ Findings, each for its owning task's test-first policy:
 
 **Verification, 2026-12-23.** `npm run check` passed; Vitest 456 passed; no-model browser suite 67 passed, 1 skipped (phone-only layout test on desktop); fake-provider suite 14 passed with Anthropic and 14 with DeepSeek; backend `./mvnw verify` 344 tests, 0 failures, 1 skipped (symlinks on Windows), on host JDK 26, run before the frontend-only focus fix. No live provider call was made.
 
+### Follow-up — Hong Kong wording and suggestions resolved in place
+
+Added 2026-12-26 after a hands-on check with one English and one Chinese HK ad: 7 of 8 eligibility checks were Unknown, and five of those were stated in the ad and extracted with a verified quote. Two recognizer gaps the rules table does not yet cover (permanent identity card, year pairs) and two it describes too narrowly (several languages in one quote, alternatives) are added here.
+
+##### T16-B — Recognize common HK wording
+
+- [x] **Do:** Widen deterministic recognition without guessing.
+- **Blocked by:** none (T6-B, T10-B done)
+- **Acceptance:** Permanent residency offered as one option among alternatives stays Unknown. "full-time working experience" is a total cap. 香港永久居民 and an explicit requirement for the Hong Kong *Permanent* Identity Card are permanent residency; a plain HKID is not. "Graduated in 2024 or 2025" (consecutive years) is a date range; non-consecutive years and "or later" are not. A quote naming several languages with clear levels yields one condition per language; "or", spoken/written and generic "Chinese"/中文 clauses stay unresolved. Rules version `v4`.
+- **TDD suitable:** yes
+- **Verification:** `./mvnw verify`; existing near-miss fixtures pass unedited.
+
+##### T16-F — Use a suggestion where it appears
+
+- [x] **Do:** "Use this condition" beside Dismiss on extracted eligibility suggestions, and clearer wording.
+- **Blocked by:** T16-B
+- **Acceptance:** The action opens the matching add form with the quoted sentence; deciding fields start blank; one `PATCH` saves the row and dismisses the suggestion; a failed save keeps both. No model call.
+- **TDD suitable:** partial — behavior test-first; layout checked by eye.
+- **Verification:** `npm run check`, `npm test`, `npm run test:e2e:fake-provider`.
+
 ## Plan changelog
 
 | Date | Change | Kind |
@@ -517,3 +537,5 @@ Findings, each for its owning task's test-first policy:
 | 2026-12-23 | T11-B/T11-F: prohibit fit scores, bands and suitability percentages; allow a factual percentage only in a verified quotation from the row’s cited Confirmed Evidence. | Material clarification — user agreed; no API change. |
 
 Record equivalent implementation discoveries (including moved files) here and continue. For task splits/merges, partition acceptance, assign replacement IDs, and rewire downstream dependencies before work begins. If behavior, shared contracts, dependencies, verification policy or risk changes materially, update this plan and get agreement before continuing.
+| 2026-12-26 | Added T16-B and T16-F after a hands-on HK-ad check: recognizer covers the Permanent Identity Card, consecutive graduation years, several languages per quote and alternatives; suggestions can be turned into conditions in place. Spec §7.5 gained one sentence on the Permanent Identity Card. | Material — recognized conditions; user approved |
+| 2026-12-26 | T16-B and T16-F implemented and ticked. Each editor renders its own suggestion form under the suggestion, reusing its fields and save payload, instead of prefilling the shared add row. Using a suggestion adds one entry and dismisses the whole suggestion. `./mvnw verify` 401 tests, 0 failed, 1 skipped; Vitest 515 passed; fake-provider browser suite 16 passed. Under load, the in-place work-permission test and the formatjs lint test sometimes fail, also without this change. No live provider call; the no-model browser suite was not run. | Equivalent — implementation discovery |

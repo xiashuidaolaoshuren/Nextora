@@ -6,7 +6,8 @@ import { ErrorNotice } from '../../ui/ErrorNotice'
 import { CloseIcon } from '../../ui/icons'
 import type { Job } from './jobVm'
 import { ExperienceEditor, GraduationEditor, WorkRightsEditor } from './ConditionEditors'
-import { PendingListReviews } from './PendingListReviews'
+import { PendingListReviews, type PendingSuggestion } from './PendingListReviews'
+import { SuggestionForm } from './SuggestionForm'
 import { useJobPatch } from './useJobPatch'
 
 const LANGUAGE_LEVELS = ['basic', 'conversational', 'proficient', 'fluent'] as const
@@ -33,6 +34,57 @@ interface RequirementItem {
   id?: string
   text: string
   priority: string
+}
+
+function LanguageSuggestion({
+  jobId,
+  suggestion,
+  existing,
+}: {
+  jobId: string
+  suggestion: PendingSuggestion
+  existing: LanguageInput[]
+}) {
+  const t = useT()
+  const [name, setName] = useState('')
+  const [level, setLevel] = useState<'' | LanguageLevel>('')
+  return (
+    <SuggestionForm
+      jobId={jobId}
+      suggestion={suggestion}
+      build={(quote) => {
+        const language = name.trim()
+        if (language === '' || level === '') return t('job.suggestion.incomplete')
+        return {
+          languageRequirements: [...existing, { language, level, ...(quote ? { quotedSentence: quote } : {}) }],
+        }
+      }}
+    >
+      <div className="req-add">
+        <input
+          className="input"
+          type="text"
+          aria-label={t('job.languages.language')}
+          placeholder={t('job.languages.placeholder')}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <select
+          className="select"
+          aria-label={t('job.languages.level')}
+          value={level}
+          onChange={(event) => setLevel(event.target.value as '' | LanguageLevel)}
+        >
+          <option value="">{t('job.suggestion.choose')}</option>
+          {LANGUAGE_LEVELS.map((value) => (
+            <option key={value} value={value}>
+              {t(LANGUAGE_LEVEL_IDS[value])}
+            </option>
+          ))}
+        </select>
+      </div>
+    </SuggestionForm>
+  )
 }
 
 export function RequirementsEditor({ job }: { job: Job }) {
@@ -316,7 +368,18 @@ export function RequirementsEditor({ job }: { job: Job }) {
             )
           })}
         </ul>
-        <PendingListReviews job={job} field="languageRequirements" />
+        <PendingListReviews
+          job={job}
+          field="languageRequirements"
+          renderForm={(suggestion) => (
+            <LanguageSuggestion
+              key={suggestion.itemId}
+              jobId={job.id}
+              suggestion={suggestion}
+              existing={languagePayload(languages)}
+            />
+          )}
+        />
         <div className="req-add">
           <input
             className="input"

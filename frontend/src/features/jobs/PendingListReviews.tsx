@@ -1,9 +1,17 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ProblemBody } from '../../api/problem'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import type { Job } from './jobVm'
+import { useSuggestion } from './suggestionContext'
 import { useJobPatch } from './useJobPatch'
+import { UseSuggestionButton } from './UseSuggestionButton'
+
+export interface PendingSuggestion {
+  itemId: string
+  quote?: string | null
+  quoteStatus?: string
+}
 
 function proposalText(proposal: unknown): string | null {
   if (typeof proposal === 'object' && proposal !== null) {
@@ -16,8 +24,18 @@ function proposalText(proposal: unknown): string | null {
 }
 
 // Pending per-item suggestions for one condition list. They stay listed until dismissed one at a time.
-export function PendingListReviews({ job, field }: { job: Job; field: string }) {
+export function PendingListReviews({
+  job,
+  field,
+  renderForm,
+}: {
+  job: Job
+  field: string
+  // Lists that can turn a suggestion into an entry supply their add form.
+  renderForm?: (suggestion: PendingSuggestion) => ReactNode
+}) {
   const t = useT()
+  const active = useSuggestion()?.activeId
   const patch = useJobPatch(job.id)
   const [error, setError] = useState<ProblemBody | null>(null)
   const pending = (job.reviews ?? []).flatMap((review) =>
@@ -47,6 +65,7 @@ export function PendingListReviews({ job, field }: { job: Job; field: string }) 
                 <span>{review.quote ? t('job.review.quoted', { quote: review.quote }) : proposed}</span>
                 <span className="muted small">{t(statusId)}</span>
               </div>
+              {renderForm ? <UseSuggestionButton reviewId={itemId} text={shown} /> : null}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
@@ -62,6 +81,9 @@ export function PendingListReviews({ job, field }: { job: Job; field: string }) 
               >
                 {t('job.review.dismiss')}
               </button>
+              {renderForm && active === itemId
+                ? renderForm({ itemId, quote: review.quote, quoteStatus: review.quoteStatus })
+                : null}
             </li>
           )
         })}

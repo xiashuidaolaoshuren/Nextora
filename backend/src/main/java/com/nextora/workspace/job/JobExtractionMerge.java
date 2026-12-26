@@ -355,25 +355,33 @@ final class JobExtractionMerge {
             List<Condition> conditions, String raw, List<JobReviewView> reviews, int[] accepted) {
         List<LanguageRequirementView> result = new ArrayList<>();
         Set<UUID> used = new HashSet<>();
+        Set<JobConditionParser.Language> added = new HashSet<>();
+        Set<String> suggested = new HashSet<>();
         for (Condition c : conditions) {
             if (!"language".equals(c.kind())) continue;
             SourceQuoteVerifier.Verification v = SourceQuoteVerifier.verify(raw, c.quote());
-            JobConditionParser.Parsed parsed = v.verified()
-                    ? JobConditionParser.parse("language", c.text(), c.quote()) : new JobConditionParser.Parsed(null, "UNVERIFIED_QUOTE");
-            if (!parsed.parsed() || !(parsed.value() instanceof JobConditionParser.Language language)) {
-                reviews.add(reviewOnly("languageRequirements", conditionProposal(c), c.quote(), raw, parsed.reasonCode()));
-                continue;
-            }
-            UUID id = null;
-            for (LanguageRequirementView old : existing) {
-                if (!used.contains(old.id()) && language.language().equals(old.language()) && language.level().equals(old.level())) {
-                    id = old.id(); break;
+            JobConditionParser.Languages read = v.verified()
+                    ? JobConditionParser.languages(c.text(), c.quote())
+                    : new JobConditionParser.Languages(List.of(), "UNVERIFIED_QUOTE");
+            // The model may repeat one quote once per language, so rows and suggestions are kept unique.
+            for (JobConditionParser.Language language : read.languages()) {
+                if (!added.add(language)) continue;
+                UUID id = null;
+                for (LanguageRequirementView old : existing) {
+                    if (!used.contains(old.id()) && language.language().equals(old.language())
+                            && language.level().equals(old.level())) {
+                        id = old.id(); break;
+                    }
                 }
+                if (id == null) id = UUID.randomUUID(); else used.add(id);
+                result.add(new LanguageRequirementView(id, language.language(), language.level(), c.quote(), "extracted"));
+                reviews.add(accepted("languageRequirements", id, c.quote(), v));
+                accepted[0]++;
             }
-            if (id == null) id = UUID.randomUUID(); else used.add(id);
-            result.add(new LanguageRequirementView(id, language.language(), language.level(), c.quote(), "extracted"));
-            reviews.add(accepted("languageRequirements", id, c.quote(), v));
-            accepted[0]++;
+            if (read.unresolvedReason() != null && suggested.add(String.valueOf(c.quote()))) {
+                reviews.add(reviewOnly("languageRequirements", conditionProposal(c), c.quote(), raw,
+                        read.unresolvedReason()));
+            }
         }
         return List.copyOf(result);
     }
@@ -421,7 +429,8 @@ final class JobExtractionMerge {
             UUID id = null;
             for (GraduationConditionView old : existing) {
                 if (!used.contains(old.id()) && g.windowKind().equals(old.windowKind())
-                        && Objects.equals(g.cohortYear(), old.cohortYear()) && Objects.equals(g.relativeMonths(), old.relativeMonths())) {
+                        && Objects.equals(g.cohortYear(), old.cohortYear()) && Objects.equals(g.relativeMonths(), old.relativeMonths())
+                        && Objects.equals(g.dateFrom(), old.dateFrom()) && Objects.equals(g.dateTo(), old.dateTo())) {
                     id = old.id(); break;
                 }
             }

@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type IntlShape, useIntl } from 'react-intl'
 import { formatDate } from '../common/dates'
 import { useJobPatch } from '../jobs/useJobPatch'
+import { UseSuggestionButton } from '../jobs/UseSuggestionButton'
 import { invalidateAssessments } from './assessmentQueries'
 import { FitPanel } from './FitPanel'
 import { InPlaceAnswer } from './InPlaceAnswer'
@@ -147,6 +148,7 @@ function EligibilityItem({ row, jobId }: { row: EligibilityRowVm; jobId: string 
                 )}
               </span>
               {proposal.text ? <span>{t('job.review.quoted', { quote: proposal.text })}</span> : null}
+              <UseSuggestionButton reviewId={proposal.reviewId} text={proposal.text} />
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
@@ -235,6 +237,10 @@ const DEGREE_IDS = {
 } as const satisfies Record<DegreeLevel, MessageId>
 
 function profileTextOf(row: EligibilityRowVm, t: ReturnType<typeof useT>, intl: IntlShape): string {
+  // A suggestion is not a condition yet, so there is nothing to compare the profile with.
+  if (row.jobSays.kind === 'proposal') {
+    return t('match.profile.notCompared')
+  }
   const says = row.profileSays
   if (says.kind === 'workPermission') {
     return t(WORK_PERMISSION_IDS[says.value as keyof typeof WORK_PERMISSION_IDS])

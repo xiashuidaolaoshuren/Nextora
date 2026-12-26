@@ -75,7 +75,7 @@ class MatchApiTest {
 
         JsonNode match = objectMapper.readTree(response.getBody());
         assertThat(match.get("jobId").asString()).isEqualTo(jobId.toString());
-        assertThat(match.get("rulesVersion").asString()).isEqualTo("v3");
+        assertThat(match.get("rulesVersion").asString()).isEqualTo("v4");
         assertThat(match.hasNonNull("assessedAt")).isTrue();
         assertThat(match.hasNonNull("assessmentDate")).isTrue();
 
@@ -208,7 +208,7 @@ class MatchApiTest {
         JsonNode summary = entry.get("eligibilitySummary");
         assertThat(summary.get("conflictCount").asInt()).isEqualTo(1);
         assertThat(summary.get("unknownCount").asInt()).isEqualTo(3);
-        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v3");
+        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v4");
         assertThat(summary.get("assessmentDate").asString()).isEqualTo("2026-12-01");
 
         // Edit Profile -> list reflects immediately

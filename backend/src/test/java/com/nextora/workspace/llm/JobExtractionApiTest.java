@@ -174,6 +174,42 @@ class JobExtractionApiTest {
         assertThat(fake.calls).hasValue(before);
     }
 
+    @Test
+    void oneQuoteNamingSeveralLanguagesBecomesOneConditionEachPlusASuggestionForTheRest() throws Exception {
+        String quote = "Fluent in Cantonese and English; good command of written Chinese";
+        fake.reply.set("""
+                {"title":null,"hiringCompany":null,"posterName":null,"posterType":null,"district":null,
+                 "workMode":null,"salaryMinHkdMonthly":null,"salaryMaxHkdMonthly":null,"deadline":null,
+                 "employmentType":null,"experienceLevel":null,
+                 "conditions":[{"kind":"language","text":"Fluent Cantonese","quote":"%1$s"},
+                               {"kind":"language","text":"Fluent English","quote":"%1$s"}],
+                 "requirements":[]}
+                """.formatted(quote));
+        String cookie = interaction();
+        String created = client().post().uri("/api/v1/jobs").header(HttpHeaders.COOKIE, cookie)
+                .contentType(MediaType.APPLICATION_JSON).body("{\"rawText\":" + json.writeValueAsString(quote) + "}")
+                .retrieve().toEntity(String.class).getBody();
+        UUID jobId = UUID.fromString(json.readTree(created).get("job").get("id").asString());
+        UUID action = UUID.randomUUID();
+
+        JsonNode job = extract(cookie, jobId, action, token(cookie, jobId, action)).get("job");
+
+        assertThat(job.get("languageRequirements")).hasSize(2);
+        assertThat(job.get("languageRequirements").findValuesAsString("language"))
+                .containsExactlyInAnyOrder("cantonese", "english");
+        assertThat(java.util.stream.StreamSupport.stream(job.get("reviews").spliterator(), false)
+                .filter(review -> "needs_review".equals(review.get("reviewState").asString())
+                        && "languageRequirements".equals(review.get("field").asString())))
+                .hasSize(1);
+        JsonNode match = json.readTree(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .header(HttpHeaders.COOKIE, cookie).retrieve().body(String.class));
+        assertThat(java.util.stream.StreamSupport.stream(match.get("eligibility").spliterator(), false)
+                .filter(row -> "language".equals(row.get("dimension").asString()))
+                .map(row -> row.get("reasonCode").asString()))
+                .containsExactlyInAnyOrder("PROFILE_FACT_MISSING", "PROFILE_FACT_MISSING",
+                        "INCOMPARABLE_LANGUAGE_MODALITY");
+    }
+
     private JsonNode findReview(JsonNode job, String field, String state) {
         for (JsonNode review : job.get("reviews")) {
             if (field.equals(review.get("field").asString()) && state.equals(review.get("reviewState").asString())) {

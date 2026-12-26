@@ -3,7 +3,9 @@ package com.nextora.workspace.job;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,6 +21,7 @@ public final class JobConditionParser {
         public boolean parsed() { return value != null && reasonCode == null; }
     }
     public record Language(String language, String level) {}
+    public record Languages(List<Language> languages, String unresolvedReason) {}
     public record WorkRights(String kind) {}
     public record Graduation(boolean acceptsExpected, String windowKind, Integer relativeMonths,
                              Integer cohortYear, String dateFrom, String dateTo, String degreeLevel,
@@ -39,6 +42,16 @@ public final class JobConditionParser {
                     + "\\b(?:open\\s+)?(?:only|limited|restricted)\\s+(?:to\\s+)?hong kong permanent residents?\\b|"
                     + "\\b(?:must|required to)\\s+be\\s+(?:a\\s+)?permanent residents?\\s+of\\s+hong kong\\b|"
                     + "\\bpermanent residents?\\s+of\\s+hong kong\\s+(?:only|required)\\b");
+    private static final Pattern PERMANENT_RESIDENCY_ZH = Pattern.compile(
+            "(?:必須為|须为|必须为|須為|只限|僅限|仅限)香港永久性?居民");
+    // Only the *Permanent* card establishes residency; a plain HKID does not.
+    private static final Pattern PERMANENT_ID_CARD = Pattern.compile(
+            "持有(?:有效的?)?香港永久性?居民身[份分][證证]|"
+                    + "\\b(?:must|required to|needs? to)\\s+(?:hold|have|possess)\\s+(?:a\\s+)?(?:valid\\s+)?"
+                    + "hong kong permanent (?:identity|id) card\\b|"
+                    + "\\bhong kong permanent (?:identity|id) card holders?\\s+(?:only|required)\\b");
+    private static final Pattern CLAUSE_BREAK = Pattern.compile("[.;。；\\r\\n]+");
+    private static final Pattern ALTERNATIVE = Pattern.compile("\\bor\\b|/|或");
     private static final Pattern SPONSORSHIP_NEGATED_PREFIX = Pattern.compile(
             "\\b(?:do not|don't|does not|doesn't|will not|won't|cannot|can't|unable to|not able to|not|no|without|never)"
                     + "\\s+(?:currently\\s+|be\\s+able\\s+to\\s+)?$");
@@ -65,7 +78,7 @@ public final class JobConditionParser {
             Map.entry("一", 1), Map.entry("二", 2), Map.entry("兩", 2), Map.entry("两", 2),
             Map.entry("三", 3), Map.entry("四", 4), Map.entry("五", 5), Map.entry("六", 6),
             Map.entry("七", 7), Map.entry("八", 8), Map.entry("九", 9), Map.entry("十", 10));
-    private static final Pattern TOTAL_FULL_TIME = Pattern.compile("full[- ]time\\s+(?:work\\s+)?experience");
+    private static final Pattern TOTAL_FULL_TIME = Pattern.compile("full[- ]time\\s+(?:work(?:ing)?\\s+)?experience");
     private static final Pattern TOTAL_FULL_TIME_ZH = Pattern.compile("全職(?:工作)?經驗");
 
     public static Parsed parse(String family, String claim, String quote) {
@@ -112,12 +125,18 @@ public final class JobConditionParser {
         if (hasAny(lower, "need not", "needs not", "do not need", "does not need", "don't need", "doesn't need",
                 "not required", "not necessary", "non-permanent", "without permanent",
                 "not only", "not limited", "not restricted", "not open")
-                || hasAny(q, "毋須", "毋须", "無須", "无须", "无需", "不必", "非香港永久", "不須為", "不需要")) {
+                || hasAny(q, "亦可", "也可", "不需", "毋須", "毋须", "無須", "无须", "无需", "不必", "非香港永久", "不須為", "不需要")) {
             return false;
         }
-        if (PERMANENT_RESIDENCY_EN.matcher(lower).find()) return true;
-        return hasAny(q, "必須為香港永久性居民", "须为香港永久性居民", "必须为香港永久性居民",
-                "須為香港永久性居民", "只限香港永久性居民", "僅限香港永久性居民", "仅限香港永久性居民");
+        boolean required = false;
+        for (String clause : CLAUSE_BREAK.split(lower)) {
+            if (!PERMANENT_RESIDENCY_EN.matcher(clause).find() && !PERMANENT_RESIDENCY_ZH.matcher(clause).find()
+                    && !PERMANENT_ID_CARD.matcher(clause).find()) continue;
+            // Residency offered as one of several options is not a requirement.
+            if (ALTERNATIVE.matcher(clause).find()) return false;
+            required = true;
+        }
+        return required;
     }
 
     private static boolean offersSponsorship(String q, String lower) {
@@ -178,26 +197,126 @@ public final class JobConditionParser {
     }
 
     private static Parsed language(String claim, String claimLower, String q, String lower) {
-        if (lower.contains("spoken") || lower.contains("written") || lower.contains("oral") || lower.contains("reading") || lower.contains("writing")
-                || hasAny(q, "口語", "書面", "讀寫", "說話")) {
-            return rejected("INCOMPARABLE_LANGUAGE_MODALITY");
+        Languages read = languages(claim, q);
+        if (read.languages().size() == 1 && read.unresolvedReason() == null) {
+            return new Parsed(read.languages().getFirst(), null);
         }
-        if (lower.contains("chinese") || q.contains("中文") || q.contains("華語") || q.contains("漢語")) {
-            return rejected("AMBIGUOUS_LANGUAGE");
+        return rejected(read.unresolvedReason() == null ? "AMBIGUOUS_LANGUAGE" : read.unresolvedReason());
+    }
+
+    private static final Pattern LANGUAGE_SEGMENT_BREAK = Pattern.compile("[,，]");
+    private static final Pattern LEVEL_JOIN = Pattern.compile("\\band\\b|&|及|和|與");
+    private static final Pattern LANGUAGE_NAMES_AND_JOINS = Pattern.compile(
+            "english|cantonese|mandarin|putonghua|英語|英文|廣東話|粵語|粤语|普通話|普通话|國語|"
+                    + "\\bspeakers?\\b|\\bin\\b|\\band\\b|&|、|及|和|與|:|：|-|•|\\*|\\s");
+
+    /**
+     * Every language a quote states with a clear level. Each clause is read on its own; one that cannot be read
+     * leaves a reason behind and does not spoil the others.
+     */
+    public static Languages languages(String claim, String quote) {
+        if (quote == null || quote.isBlank()) return new Languages(List.of(), "QUOTE_MISSING");
+        Map<String, String> found = new LinkedHashMap<>();
+        Set<String> conflicting = new LinkedHashSet<>();
+        String reason = null;
+        for (String clause : CLAUSE_BREAK.split(quote)) {
+            List<Language> read = new ArrayList<>();
+            String unresolved = readLanguageClause(clause, read);
+            if (reason == null) reason = unresolved;
+            for (Language item : read) {
+                String previous = found.putIfAbsent(item.language(), item.level());
+                if (previous != null && !previous.equals(item.level())) conflicting.add(item.language());
+            }
         }
-        Set<String> languages = new LinkedHashSet<>();
-        if (lower.contains("english") || q.contains("英語") || q.contains("英文")) languages.add("english");
-        if (lower.contains("cantonese") || q.contains("廣東話") || q.contains("粵語") || q.contains("粤语")) languages.add("cantonese");
-        if (lower.contains("mandarin") || lower.contains("putonghua") || q.contains("普通話") || q.contains("國語") || q.contains("普通话")) languages.add("mandarin");
-        if (languages.size() != 1) return rejected(languages.isEmpty() ? "QUOTE_MISMATCHES_CONDITION" : "AMBIGUOUS_LANGUAGE");
-        String lang = languages.iterator().next();
-        String level = languageLevel(q, lower);
-        if (level == null) return rejected("LANGUAGE_LEVEL_UNSPECIFIED");
-        String claimedLang = claimLanguage(claimLower, claim);
-        if (claimedLang != null && !claimedLang.equals(lang)) return rejected("QUOTE_MISMATCHES_CONDITION");
-        String claimedLevel = languageLevel(claim, claimLower);
-        if (claimedLevel != null && !claimedLevel.equals(level)) return rejected("QUOTE_MISMATCHES_CONDITION");
-        return new Parsed(new Language(lang, level), null);
+        if (!conflicting.isEmpty()) {
+            conflicting.forEach(found::remove);
+            if (reason == null) reason = "AMBIGUOUS_LANGUAGE";
+        }
+        if (found.isEmpty() && reason == null) reason = "QUOTE_MISMATCHES_CONDITION";
+
+        String claimText = claim == null ? "" : claim;
+        String claimLower = claimText.toLowerCase(Locale.ROOT);
+        String claimedLang = claimLanguage(claimLower, claimText);
+        String claimedLevel = languageLevel(claimText, claimLower);
+        boolean mismatch = !found.isEmpty()
+                && ((claimedLang != null && !found.containsKey(claimedLang))
+                || (claimedLevel != null && (claimedLang != null
+                ? !claimedLevel.equals(found.get(claimedLang)) : !found.containsValue(claimedLevel))));
+        if (mismatch) return new Languages(List.of(), "QUOTE_MISMATCHES_CONDITION");
+
+        List<Language> result = new ArrayList<>();
+        for (String name : List.of("english", "cantonese", "mandarin")) {
+            if (found.containsKey(name)) result.add(new Language(name, found.get(name)));
+        }
+        return new Languages(List.copyOf(result), reason);
+    }
+
+    /** Adds the clause's languages to {@code into}; returns why any part of it stayed unread. */
+    private static String readLanguageClause(String clause, List<Language> into) {
+        String lower = clause.toLowerCase(Locale.ROOT);
+        Set<String> named = languageNames(clause, lower);
+        boolean generic = lower.contains("chinese") || hasAny(clause, "中文", "華語", "漢語");
+        if (named.isEmpty() && !generic) return null;
+        if (hasOptional(clause, lower)) return "OPTIONAL_OR_INVITATION_CLAUSE";
+        if (hasAny(lower, "not required", "not necessary") || hasAny(clause, "不需", "毋須", "無須")) {
+            return "QUOTE_MISMATCHES_CONDITION";
+        }
+        if (hasAny(lower, "spoken", "written", "oral", "reading", "writing")
+                || hasAny(clause, "口語", "書面", "讀寫", "說話", "寫作", "書寫")) {
+            return "INCOMPARABLE_LANGUAGE_MODALITY";
+        }
+        if (generic) return "AMBIGUOUS_LANGUAGE";
+        // "A or B" asks for one of them; splitting it would invent two mandatory conditions.
+        if (named.size() > 1 && ALTERNATIVE.matcher(lower).find()) return "AMBIGUOUS_LANGUAGE";
+
+        String[] segments = LANGUAGE_SEGMENT_BREAK.split(clause);
+        Set<String> levels = languageLevels(clause, lower);
+        // One level covers every language only when no other words separate a language from it.
+        boolean shared = levels.size() == 1 && Arrays.stream(segments).allMatch(segment -> {
+            String text = segment.toLowerCase(Locale.ROOT);
+            return languageNames(segment, text).isEmpty() || !languageLevels(segment, text).isEmpty()
+                    || LANGUAGE_NAMES_AND_JOINS.matcher(text).replaceAll("").isEmpty();
+        });
+        if (shared) {
+            String level = levels.iterator().next();
+            named.forEach(name -> into.add(new Language(name, level)));
+            return null;
+        }
+        String unread = null;
+        for (String segment : segments) {
+            String text = segment.toLowerCase(Locale.ROOT);
+            String[] parts = languageLevels(segment, text).size() > 1 ? LEVEL_JOIN.split(text) : new String[] {text};
+            for (String part : parts) {
+                Set<String> names = languageNames(part, part);
+                if (names.isEmpty()) continue;
+                Set<String> partLevels = languageLevels(part, part);
+                if (partLevels.size() == 1) {
+                    names.forEach(name -> into.add(new Language(name, partLevels.iterator().next())));
+                } else {
+                    unread = "LANGUAGE_LEVEL_UNSPECIFIED";
+                }
+            }
+        }
+        return unread;
+    }
+
+    private static Set<String> languageNames(String text, String lower) {
+        Set<String> found = new LinkedHashSet<>();
+        if (lower.contains("english") || hasAny(text, "英語", "英文")) found.add("english");
+        if (lower.contains("cantonese") || hasAny(text, "廣東話", "粵語", "粤语")) found.add("cantonese");
+        if (lower.contains("mandarin") || lower.contains("putonghua") || hasAny(text, "普通話", "國語", "普通话")) {
+            found.add("mandarin");
+        }
+        return found;
+    }
+
+    private static Set<String> languageLevels(String text, String lower) {
+        Set<String> found = new LinkedHashSet<>();
+        if (hasAny(lower, "fluent", "native") || hasAny(text, "流利", "母語")) found.add("fluent");
+        if (lower.contains("proficient") || hasAny(text, "熟練", "熟练")) found.add("proficient");
+        if (lower.contains("conversational") || text.contains("日常會話")) found.add("conversational");
+        if (lower.contains("basic") || text.contains("基本")) found.add("basic");
+        return found;
     }
 
     private static String claimLanguage(String lower, String claim) {
@@ -221,6 +340,19 @@ public final class JobConditionParser {
         if (degree == AMBIGUOUS_DEGREE) return rejected("QUOTE_MISMATCHES_CONDITION");
         boolean acceptsExpected = (lower.contains("expected") && hasAny(lower, "accept", "welcome", "allow"))
                 || q.contains("接受應屆") || q.contains("可接受預期");
+        List<Integer> years = graduationYears(q, lower);
+        if (years != null) {
+            if (years.isEmpty()) return rejected("QUOTE_MISMATCHES_CONDITION");
+            int from = years.getFirst();
+            int to = years.getLast();
+            Matcher claimYear = Pattern.compile("20\\d{2}").matcher(claim == null ? "" : claim);
+            while (claimYear.find()) {
+                int claimed = Integer.parseInt(claimYear.group());
+                if (claimed < from || claimed > to) return rejected("QUOTE_MISMATCHES_CONDITION");
+            }
+            return new Parsed(new Graduation(acceptsExpected, "date_range", null, null,
+                    from + "-01-01", to + "-12-31", degree, null, null), null);
+        }
         Matcher en = Pattern.compile("(?i)(?:(?:only|must be|limited to)\\s+(20\\d{2})\\s+graduates?|(20\\d{2})\\s+graduates?\\s+only)").matcher(q);
         Matcher zh = Pattern.compile("只限(20\\d{2})年畢業生").matcher(q);
         String year = en.find() ? (en.group(1) != null ? en.group(1) : en.group(2))
@@ -257,6 +389,48 @@ public final class JobConditionParser {
         }
         return new Parsed(new Graduation(acceptsExpected, "relative", months, null, null, null,
                 degree, referenceDate, referenceEvent), null);
+    }
+
+    private static final String YEAR = "20\\d{2}";
+    private static final String YEAR_JOIN_EN = "(?:\\s*,\\s*|\\s*/\\s*|\\s+or\\s+)";
+    private static final Pattern GRADUATED_IN = Pattern.compile(
+            "\\bgraduated\\s+in\\s+(" + YEAR + "(?:(?:" + YEAR_JOIN_EN + "|\\s+to\\s+|\\s*[-–]\\s*)" + YEAR + ")+)");
+    private static final Pattern YEAR_GRADUATES = Pattern.compile(
+            "(?:^|[:：•*]\\s*|\\bopen (?:only )?to\\s+|\\bmust be\\s+)(" + YEAR
+                    + "(?:" + YEAR_JOIN_EN + YEAR + ")+)\\s+graduates?\\b");
+    private static final Pattern YEAR_GRADUATES_ZH = Pattern.compile(
+            "(" + YEAR + "年?(?:(?:或|/|、|至|到)" + YEAR + "年?)+)(?:屆)?畢業");
+
+    /**
+     * Years named by an explicit multi-year graduation window: null when the quote states none, empty when the
+     * wording cannot be read as one consecutive window.
+     */
+    private static List<Integer> graduationYears(String q, String lower) {
+        String found = null;
+        Matcher matcher = GRADUATED_IN.matcher(lower);
+        if (!matcher.find()) matcher = YEAR_GRADUATES.matcher(lower);
+        if (matcher.reset().find()) found = matcher.group(1);
+        if (found == null) {
+            Matcher zh = YEAR_GRADUATES_ZH.matcher(q);
+            if (zh.find()) found = zh.group(1);
+        }
+        if (found == null) return null;
+        if (hasAny(lower, " not ", "n't ", "or later", "or after", "or earlier", "or before", "onwards",
+                "and after", "or above") || hasAny(q, "或以後", "或之後", "或以前", "或之前", "以後", "非")) {
+            return List.of();
+        }
+        List<Integer> years = new ArrayList<>();
+        Matcher each = Pattern.compile(YEAR).matcher(found);
+        while (each.find()) years.add(Integer.parseInt(each.group()));
+        long quoted = Pattern.compile(YEAR).matcher(q).results().count();
+        if (quoted != years.size()) return List.of();
+        boolean span = found.contains("to") || found.contains("-") || found.contains("–")
+                || found.contains("至") || found.contains("到");
+        if (span) return years.size() == 2 && years.get(0) < years.get(1) ? years : List.of();
+        for (int i = 1; i < years.size(); i++) {
+            if (years.get(i) != years.get(i - 1) + 1) return List.of();
+        }
+        return years;
     }
 
     private static final String AMBIGUOUS_DEGREE = "__ambiguous__";
@@ -372,7 +546,7 @@ public final class JobConditionParser {
                 || hasAny(q, "畢業後", "毕业后", "畢業之後", "毕业之后", "自畢業", "自毕业")) {
             return true;
         }
-        return Pattern.compile("(?:full[- ]time\\s+)?(?:work\\s+)?experience\\b.{0,24}\\b"
+        return Pattern.compile("(?:full[- ]time\\s+)?(?:work(?:ing)?\\s+)?experience\\b.{0,24}\\b"
                 + "(?:as|in|within|at)\\s+(?:a\\b|an\\b|the\\b|[a-z])").matcher(lower).find();
     }
 

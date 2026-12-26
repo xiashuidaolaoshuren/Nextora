@@ -145,4 +145,26 @@ class ConditionRecognizerTest {
         var result = ConditionRecognizer.admitExperienceCap(cond, rawText);
         assertThat(result.admitted()).isEqualTo(expectedAdmitted);
     }
+
+    @org.junit.jupiter.api.Test
+    void extractedGraduationYearRangeIsAdmittedOnlyWithTheQuotedDates() {
+        String quote = "graduated in 2024 or 2025";
+        var cond = new GraduationConditionView(UUID.randomUUID(), false, "date_range", null, null,
+                "2024-01-01", "2025-12-31", null, null, null, quote, "extracted");
+        assertThat(ConditionRecognizer.admitGraduation(cond, quote).admitted()).isTrue();
+        var wider = new GraduationConditionView(UUID.randomUUID(), false, "date_range", null, null,
+                "2023-01-01", "2025-12-31", null, null, null, quote, "extracted");
+        assertThat(ConditionRecognizer.admitGraduation(wider, quote).admitted()).isFalse();
+    }
+
+    @org.junit.jupiter.api.Test
+    void eachLanguageOfAMultiLanguageQuoteIsAdmittedOnItsOwn() {
+        String quote = "Fluent in Cantonese and English; good command of written Chinese";
+        for (String language : new String[] {"cantonese", "english"}) {
+            var cond = new LanguageRequirementView(UUID.randomUUID(), language, "fluent", quote, "extracted");
+            assertThat(ConditionRecognizer.admitLanguage(cond, quote).admitted()).as(language).isTrue();
+        }
+        var mandarin = new LanguageRequirementView(UUID.randomUUID(), "mandarin", "fluent", quote, "extracted");
+        assertThat(ConditionRecognizer.admitLanguage(mandarin, quote).admitted()).isFalse();
+    }
 }

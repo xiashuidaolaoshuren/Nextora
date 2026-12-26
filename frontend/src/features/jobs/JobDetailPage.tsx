@@ -12,6 +12,7 @@ import { OriginalText } from './OriginalText'
 import { JobAttempts } from './JobAttempts'
 import { RemoveJobDialog } from './RemoveJobDialog'
 import { RequirementsEditor } from './RequirementsEditor'
+import { SuggestionProvider } from './SuggestionProvider'
 import { useJob } from './useJob'
 
 function problemOf(error: unknown): ProblemBody | null {
@@ -141,8 +142,10 @@ export function JobDetailPage() {
         <div className="job-details">
           <ExtractJobPanel jobId={job.data.id} />
           <FieldList job={job.data} onShowSource={(field) => setHighlight(field)} />
-          <RequirementsEditor job={job.data} />
-          <AssessmentPanels job={job.data} />
+          <SuggestionProvider key={job.data.id}>
+            <RequirementsEditor job={job.data} />
+            <AssessmentPanels job={job.data} />
+          </SuggestionProvider>
           <JobAttempts job={job.data} />
         </div>
       </div>

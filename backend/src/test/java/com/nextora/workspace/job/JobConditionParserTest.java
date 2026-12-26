@@ -190,4 +190,127 @@ class JobConditionParserTest {
         assertThat(JobConditionParser.parse("experience_cap", "2 years", "No more than 2 years of full-time work experience in accounting.").parsed()).isFalse();
         assertThat(JobConditionParser.parse("experience_cap", "2 years", "畢業後不超過2年全職工作經驗").parsed()).isFalse();
     }
+
+    @Test
+    void permanentResidencyOfferedAsOneAlternativeIsNotARequirement() {
+        for (String quote : new String[] {
+                "Must be a Hong Kong permanent resident or hold a valid work visa.",
+                "Applicants must hold a work visa or be a Hong Kong permanent resident.",
+                "Hong Kong permanent residents only / holders of a valid work visa.",
+                "必須為香港永久性居民或持有有效工作簽證。"}) {
+            assertThat(JobConditionParser.parse("work_rights", "Permanent residency", quote).parsed())
+                    .as(quote).isFalse();
+        }
+        assertThat(JobConditionParser.parse("work_rights", "Permanent residency",
+                "Must be a Hong Kong permanent resident. Fluent English or Cantonese.").parsed()).isTrue();
+    }
+
+    @Test
+    void acceptsFullTimeWorkingExperienceWording() {
+        var cap = JobConditionParser.parse("experience_cap", "No more than 2 years",
+                "No more than 2 years of full-time working experience");
+        assertThat(cap.value()).isEqualTo(new JobConditionParser.ExperienceCap(24, "total_full_time"));
+        assertThat(JobConditionParser.parse("experience_cap", "2 years",
+                "No more than 2 years of full-time working experience as an accountant.").parsed()).isFalse();
+    }
+
+    @Test
+    void recognizesPermanentIdentityCardAndShortResidentWording() {
+        for (String quote : new String[] {
+                "持有香港永久性居民身份證",
+                "申請人須持有有效的香港永久性居民身份證。",
+                "必須為香港永久居民",
+                "只限香港永久居民",
+                "Must hold a Hong Kong Permanent Identity Card.",
+                "Hong Kong Permanent ID Card holders only."}) {
+            assertThat(JobConditionParser.parse("work_rights", "Permanent residency", quote).value())
+                    .as(quote).isEqualTo(new JobConditionParser.WorkRights("permanent_residency"));
+        }
+        for (String quote : new String[] {
+                "持有香港身份證",
+                "Must hold a Hong Kong Identity Card.",
+                "Must hold a valid HKID.",
+                "毋須持有香港永久性居民身份證",
+                "不需持有香港永久性居民身份證",
+                "持有香港永久性居民身份證者優先",
+                "持有香港永久性居民身份證人士亦可申請",
+                "持有香港永久性居民身份證或有效工作簽證",
+                "A Hong Kong Permanent Identity Card is not required."}) {
+            assertThat(JobConditionParser.parse("work_rights", "Permanent residency", quote).parsed())
+                    .as(quote).isFalse();
+        }
+    }
+
+    @Test
+    void mapsExplicitGraduationYearListsToADateRange() {
+        for (String quote : new String[] {
+                "graduated in 2024 or 2025",
+                "Applicants graduated in 2024 or 2025.",
+                "2024/2025 graduates",
+                "Open to 2024 or 2025 graduates only.",
+                "須於2024年或2025年畢業",
+                "2024/2025年畢業生"}) {
+            var parsed = JobConditionParser.parse("graduation", "Graduated in 2024 or 2025", quote);
+            assertThat(parsed.parsed()).as(quote).isTrue();
+            var graduation = (JobConditionParser.Graduation) parsed.value();
+            assertThat(graduation.windowKind()).as(quote).isEqualTo("date_range");
+            assertThat(graduation.dateFrom()).as(quote).isEqualTo("2024-01-01");
+            assertThat(graduation.dateTo()).as(quote).isEqualTo("2025-12-31");
+        }
+        var span = (JobConditionParser.Graduation) JobConditionParser
+                .parse("graduation", "", "graduated in 2023 to 2025").value();
+        assertThat(span.dateFrom()).isEqualTo("2023-01-01");
+        assertThat(span.dateTo()).isEqualTo("2025-12-31");
+        for (String quote : new String[] {
+                "graduated in 2023 or 2025",
+                "graduated in 2025 or 2024",
+                "graduated in 2024 or later",
+                "graduated in 2024 or 2025 or later",
+                "Must not have graduated in 2024 or 2025.",
+                "We hired 2024/2025 graduates last year.",
+                "2024或2025年畢業生或以後"}) {
+            assertThat(JobConditionParser.parse("graduation", "", quote).parsed()).as(quote).isFalse();
+        }
+        assertThat(JobConditionParser.parse("graduation", "Graduated in 2026",
+                "graduated in 2024 or 2025").parsed()).isFalse();
+    }
+
+    private static java.util.List<String> languagesOf(String quote) {
+        return JobConditionParser.languages("", quote).languages().stream()
+                .map(item -> item.language() + "=" + item.level()).toList();
+    }
+
+    @Test
+    void readsEveryClearlyLevelledLanguageInAQuote() {
+        var mixed = JobConditionParser.languages("Cantonese, English and written Chinese",
+                "Fluent in Cantonese and English; good command of written Chinese");
+        assertThat(mixed.languages()).containsExactly(
+                new JobConditionParser.Language("english", "fluent"),
+                new JobConditionParser.Language("cantonese", "fluent"));
+        assertThat(mixed.unresolvedReason()).isEqualTo("INCOMPARABLE_LANGUAGE_MODALITY");
+        assertThat(languagesOf("Fluent English and conversational Mandarin"))
+                .containsExactlyInAnyOrder("english=fluent", "mandarin=conversational");
+        assertThat(languagesOf("Fluent in Cantonese and English, basic Mandarin"))
+                .containsExactlyInAnyOrder("cantonese=fluent", "english=fluent", "mandarin=basic");
+        assertThat(languagesOf("粵語、英語流利")).containsExactlyInAnyOrder("cantonese=fluent", "english=fluent");
+        assertThat(languagesOf("Fluent in English, knowledge of Mandarin")).containsExactly("english=fluent");
+        assertThat(JobConditionParser.languages("", "Fluent in English, knowledge of Mandarin").unresolvedReason())
+                .isEqualTo("LANGUAGE_LEVEL_UNSPECIFIED");
+        for (String quote : new String[] {
+                "Fluent in English or Cantonese",
+                "Fluent in Cantonese and/or English",
+                "流利廣東話或英語",
+                "粵語流利，良好英語及中文書寫能力",
+                "Fluent in English and Chinese",
+                "Good command of English and Cantonese",
+                "Fluent in Cantonese and English preferred",
+                "Fluent Cantonese is not required"}) {
+            assertThat(languagesOf(quote)).as(quote).isEmpty();
+            assertThat(JobConditionParser.languages("", quote).unresolvedReason()).as(quote).isNotNull();
+        }
+        assertThat(JobConditionParser.languages("Fluent Mandarin",
+                "Fluent in Cantonese and English").languages()).isEmpty();
+        assertThat(JobConditionParser.languages("Basic English",
+                "Fluent in Cantonese and English").languages()).isEmpty();
+    }
 }

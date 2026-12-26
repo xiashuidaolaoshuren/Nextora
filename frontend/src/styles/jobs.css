@@ -468,6 +468,13 @@ dialog.dlg::backdrop {
   align-items: flex-start;
   justify-content: space-between;
 }
+/* The add form takes a full row under its suggestion. */
+.suggestion-form {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
 .pending-text {
   display: grid;
   gap: 2px;

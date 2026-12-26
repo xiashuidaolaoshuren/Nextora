@@ -52,7 +52,7 @@ public final class FakeProviderApplication {
              "deadline":{"value":"2026-12-31","quote":"Apply by 2026-12-31"},
              "employmentType":{"value":"full_time","quote":"Full-time permanent role"},
              "experienceLevel":null,
-             "conditions":[],
+             "conditions":[{"kind":"language","text":"Good written English","quote":"良好英語 Good written English"}],
              "requirements":[{"priority":"must_have","text":"SQL and Python for data analysis",
                               "quote":"SQL and Python for data analysis"}]}
             """;
