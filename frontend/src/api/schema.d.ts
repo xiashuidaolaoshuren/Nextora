@@ -20,6 +20,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspace/delete-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWorkspaceDeletion"];
+        put?: never;
+        /** @description Accept confirmed deletion of all local Candidate data. Poll getWorkspaceDeletion for completion. This cannot recall downloaded exports or data already sent to a provider. */
+        post: operations["deleteWorkspaceData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspace/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Portable ZIP export v1 of the current Candidate's records, metadata and available CV files. Not a backup, restore or import format. */
+        get: operations["exportWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/openapi.yaml": {
         parameters: {
             query?: never;
@@ -416,6 +450,16 @@ export interface components {
             model: components["schemas"]["ModelStatus"];
             disclosureVersion: number;
         };
+        WorkspaceDeletionStatus: {
+            /** @enum {string} */
+            state: "ready" | "pending";
+            generation: string;
+        };
+        WorkspaceDeletionRequest: {
+            /** Format: uuid */
+            actionId: string;
+            confirmationToken: string;
+        };
         ModelStatus: {
             available: boolean;
             provider?: string;
@@ -567,6 +611,8 @@ export interface components {
                 text: string;
                 priority: string;
             }[] | null;
+            /** @description Pending review itemIds to dismiss explicitly without disturbing other pending suggestions. */
+            dismissReviewIds?: string[];
         };
         LanguageRequirementInput: {
             language: string;
@@ -646,7 +692,7 @@ export interface components {
         };
         FitSummary: {
             /** @enum {string} */
-            state: "not_run" | "current" | "stale" | "unable_to_assess";
+            state: "not_run" | "current" | "stale" | "unable_to_assess" | "missing_inputs";
         };
         FitInputRevision: {
             /** Format: int64 */
@@ -850,7 +896,16 @@ export interface components {
             /** Format: int64 */
             statusRevision: number;
         };
-        ConfirmationRequest: components["schemas"]["RecordedConfirmationRequest"] | components["schemas"]["ProviderConfirmationRequest"];
+        ConfirmationRequest: components["schemas"]["RecordedConfirmationRequest"] | components["schemas"]["ProviderConfirmationRequest"] | components["schemas"]["WorkspaceDeletionConfirmationRequest"];
+        WorkspaceDeletionConfirmationRequest: {
+            /** @enum {string} */
+            purpose: "workspace_delete_all";
+            /** Format: uuid */
+            actionId: string;
+            intent: {
+                generation: string;
+            };
+        };
         RecordedConfirmationRequest: {
             /** @enum {string} */
             purpose: "application_applied" | "job_remove" | "cv_delete";
@@ -1068,6 +1123,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getWorkspaceDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Local workspace deletion state and generation */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDeletionStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteWorkspaceData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceDeletionRequest"];
+            };
+        };
+        responses: {
+            /** @description Deletion accepted; files and records are cleaned in the background */
+            202: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceDeletionStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Portable ZIP archive; no restore or import endpoint exists */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
             default: components["responses"]["Problem"];

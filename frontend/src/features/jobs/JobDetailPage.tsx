@@ -12,6 +12,7 @@ import { OriginalText } from './OriginalText'
 import { JobAttempts } from './JobAttempts'
 import { RemoveJobDialog } from './RemoveJobDialog'
 import { RequirementsEditor } from './RequirementsEditor'
+import { SuggestionProvider } from './SuggestionProvider'
 import { useJob } from './useJob'
 
 function problemOf(error: unknown): ProblemBody | null {
@@ -47,8 +48,17 @@ export function JobDetailPage() {
   const vm = toJobDetailVm(job.data)
   // The translated name of a field, used in the status line and the Back control.
   const fieldLabel = (key: string) => {
+    if (key === 'salaryMinHkdMonthly' || key === 'salaryMaxHkdMonthly') {
+      return t('job.field.salary')
+    }
     const id = (LABEL_IDS as Record<string, MessageId | undefined>)[key]
     return id ? t(id) : key
+  }
+  const focusSource = (field: string) => {
+    const rowKey = field === 'salaryMinHkdMonthly' || field === 'salaryMaxHkdMonthly' ? 'salary' : field
+    document
+      .querySelector<HTMLElement>(`#field-${rowKey} .quote-btn[data-source-field="${field}"]`)
+      ?.focus()
   }
   const originalLines = vm.originalText === null ? null : vm.originalText.split('\n')
 
@@ -80,7 +90,10 @@ export function JobDetailPage() {
           aria-labelledby="orig-h"
           onKeyDown={(event: KeyboardEvent) => {
             if (event.key === 'Escape' && highlight !== null) {
+              const field = highlight
               setHighlight(null)
+              // The highlight is cleared, and focus returns to the quote control that showed it.
+              focusSource(field)
             }
           }}
         >
@@ -91,7 +104,12 @@ export function JobDetailPage() {
             {originalLines === null || job.data.rawText == null ? (
               <p className="muted">{t('job.original.empty')}</p>
             ) : (
-              <OriginalText rawText={job.data.rawText} reviews={job.data.reviews ?? []} highlight={highlight} />
+              <OriginalText
+                rawText={job.data.rawText}
+                reviews={job.data.reviews ?? []}
+                highlight={highlight}
+                sanitizations={job.data.sanitizations ?? []}
+              />
             )}
           </div>
           <p className="sr-only" role="status">
@@ -113,7 +131,7 @@ export function JobDetailPage() {
                 onClick={() => {
                   const field = highlight
                   setHighlight(null)
-                  document.querySelector<HTMLElement>(`#field-${field} .quote-btn`)?.focus()
+                  focusSource(field)
                 }}
               >
                 {t('job.review.back', { field: fieldLabel(highlight) })}
@@ -124,8 +142,10 @@ export function JobDetailPage() {
         <div className="job-details">
           <ExtractJobPanel jobId={job.data.id} />
           <FieldList job={job.data} onShowSource={(field) => setHighlight(field)} />
-          <RequirementsEditor job={job.data} />
-          <AssessmentPanels job={job.data} />
+          <SuggestionProvider key={job.data.id}>
+            <RequirementsEditor job={job.data} />
+            <AssessmentPanels job={job.data} />
+          </SuggestionProvider>
           <JobAttempts job={job.data} />
         </div>
       </div>

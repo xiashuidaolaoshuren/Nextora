@@ -25,6 +25,18 @@ public final class CvParserWorker {
     private CvParserWorker() {}
 
     public static void main(String[] args) throws Exception {
+        Path lock = Path.of(args[3]);
+        if (!java.nio.file.Files.isRegularFile(lock, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+        try (var channel = java.nio.channels.FileChannel.open(lock, java.nio.file.StandardOpenOption.WRITE);
+             var held = channel.tryLock()) {
+            if (held == null) return;
+            if (java.nio.file.Files.exists(lock.resolveSibling("revoked"), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || !java.nio.file.Files.isRegularFile(lock, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+            parse(args);
+        }
+    }
+
+    private static void parse(String[] args) throws Exception {
         Path source = Path.of(args[0]);
         var format = CvTextExtractor.detect(source, args[1]);
         if (format == null) {

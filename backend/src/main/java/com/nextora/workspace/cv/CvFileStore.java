@@ -98,6 +98,40 @@ class CvFileStore {
         }
     }
 
+    /** Removes everything app-managed under this owner's namespace, without following links. */
+    boolean sweepOwner(UUID owner) throws IOException {
+        Path ownerDir = root.resolve(owner.toString());
+        BasicFileAttributes ownerAttrs = attributesOrNull(ownerDir);
+        if (ownerAttrs == null) return true;
+        if (ownerAttrs.isSymbolicLink() || !ownerAttrs.isDirectory()) {
+            Files.deleteIfExists(ownerDir);
+            return attributesOrNull(ownerDir) == null;
+        }
+        Files.walkFileTree(ownerDir, new java.nio.file.SimpleFileVisitor<Path>() {
+            @Override
+            public java.nio.file.FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                Files.deleteIfExists(file);
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException failure) throws IOException {
+                if (failure != null) throw failure;
+                Files.deleteIfExists(dir);
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+        });
+        return attributesOrNull(ownerDir) == null;
+    }
+
+    private static BasicFileAttributes attributesOrNull(Path path) throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class, NOFOLLOW_LINKS);
+        } catch (NoSuchFileException absent) {
+            return null;
+        }
+    }
+
     void reconcile(UUID owner, BiPredicate<Long, UUID> referenced) throws IOException {
         Path ownerDir = namespace(owner, 0).getParent();
         if (!Files.exists(ownerDir, NOFOLLOW_LINKS)) return;

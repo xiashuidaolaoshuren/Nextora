@@ -52,7 +52,7 @@ public final class FakeProviderApplication {
              "deadline":{"value":"2026-12-31","quote":"Apply by 2026-12-31"},
              "employmentType":{"value":"full_time","quote":"Full-time permanent role"},
              "experienceLevel":null,
-             "conditions":[],
+             "conditions":[{"kind":"language","text":"Good written English","quote":"良好英語 Good written English"}],
              "requirements":[{"priority":"must_have","text":"SQL and Python for data analysis",
                               "quote":"SQL and Python for data analysis"}]}
             """;
@@ -60,10 +60,13 @@ public final class FakeProviderApplication {
     private static final AtomicInteger PROVIDER_CALLS = new AtomicInteger();
     // When set, map_requirements answers with unusable output, so the gateway's bounded retries end as a failure.
     private static final AtomicBoolean FIT_FAILS = new AtomicBoolean();
+    // While set, map_requirements replies wait, so the browser can change the inputs under a check already sent.
+    private static final AtomicBoolean FIT_HELD = new AtomicBoolean();
 
     // A synthetic map_requirements reply built only from the IDs the request admitted. The first requirement cites
     // the first claim directly, the second has no support, and any further ones cite it as transferable.
     static String fitReply(String input) {
+        awaitFitRelease();
         if (FIT_FAILS.get()) {
             return "{}";
         }
@@ -71,6 +74,14 @@ public final class FakeProviderApplication {
         var source = json.readTree(input);
         var evidence = source.path("evidence");
         String first = evidence.isEmpty() ? null : evidence.get(0).path("id").asString();
+        String metric = null;
+        for (var claim : evidence) {
+            if (claim.path("description").asString("").contains("Raised sales by 20% in one year.")) {
+                metric = claim.path("id").asString();
+                break;
+            }
+        }
+        String directEvidence = metric != null ? metric : first;
         var mappings = json.createArrayNode();
         int index = 0;
         for (var requirement : source.path("requirements")) {
@@ -82,8 +93,10 @@ public final class FakeProviderApplication {
                 mapping.put("note", "No confirmed evidence covers this.");
             } else {
                 mapping.put("support", index == 0 ? "direct" : "transferable");
-                cited.add(first);
-                mapping.put("note", index == 0 ? "Synthetic evidence shows this directly." : "Related synthetic evidence.");
+                cited.add(index == 0 ? directEvidence : first);
+                mapping.put("note", index == 0 && metric != null
+                        ? "Raised sales by 20% in one year."
+                        : index == 0 ? "Synthetic evidence shows this directly." : "Related synthetic evidence.");
             }
             index++;
         }
@@ -91,6 +104,26 @@ public final class FakeProviderApplication {
         reply.set("mappings", mappings);
         return json.writeValueAsString(reply);
     }
+
+    // Bounded, so a browser run that never releases the reply cannot hang the server.
+    private static void awaitFitRelease() {
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+        while (FIT_HELD.get() && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    // The loopback fixture sees the Messages request, where the task input is the single user message.
+    private static String userInput(tools.jackson.databind.JsonNode request) {
+        var content = request.path("messages").path(0).path("content");
+        return content.isString() ? content.asString() : content.path(0).path("text").asString();
+    }
+
     private static volatile URI deepSeekLoopbackOrigin;
 
     private FakeProviderApplication() {}
@@ -141,9 +174,10 @@ public final class FakeProviderApplication {
                 requestBody = new String(body.readAllBytes(), StandardCharsets.UTF_8);
             }
             var request = json.readTree(requestBody);
-            String text = request.path("system").asString().contains("Propose discrete evidence claims")
-                    ? SUGGESTIONS
-                    : request.path("system").asString().contains("Extract structured Job fields") ? EXTRACTION : "{}";
+            String system = request.path("system").asString();
+            String text = system.contains("Propose discrete evidence claims") ? SUGGESTIONS
+                    : system.contains("Extract structured Job fields") ? EXTRACTION
+                    : system.contains("Compare each supplied Job Requirement") ? fitReply(userInput(request)) : "{}";
             String response = """
                     {"id":"msg_fixture","type":"message","model":"fake-provider-model","role":"assistant",
                      "content":[{"type":"text","text":%s}],"stop_reason":"end_turn","stop_sequence":null,
@@ -204,6 +238,18 @@ public final class FakeProviderApplication {
         @GetMapping("/test-only/provider-calls")
         Map<String, Integer> count() {
             return Map.of("count", calls.get());
+        }
+
+        @GetMapping("/test-only/fit-hold/on")
+        Map<String, Boolean> fitHoldOn() {
+            FIT_HELD.set(true);
+            return Map.of("fitHeld", true);
+        }
+
+        @GetMapping("/test-only/fit-hold/off")
+        Map<String, Boolean> fitHoldOff() {
+            FIT_HELD.set(false);
+            return Map.of("fitHeld", false);
         }
 
         @GetMapping("/test-only/fit-fails/on")

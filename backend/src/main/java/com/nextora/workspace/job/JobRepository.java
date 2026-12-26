@@ -203,6 +203,7 @@ public class JobRepository {
                                salary_min_hkd_monthly, salary_max_hkd_monthly, deadline, employment_type,
                                experience_level, status, created_at, updated_at
                         FROM job WHERE user_id = :u AND duplicate_key = :key
+                          AND left(duplicate_key, 128) = left(:key, 128)
                         """
                         + (excludeJobId == null ? "" : " AND id <> :exclude")
                         + " ORDER BY created_at DESC";
@@ -857,6 +858,10 @@ public class JobRepository {
         } catch (JacksonException e) {
             throw new IllegalStateException("Cannot read Job legacy provenance");
         }
+    }
+
+    void deleteAll(UUID owner) {
+        jdbc.sql("DELETE FROM job WHERE user_id = :owner").param("owner", owner).update();
     }
 
     private static Date parseDate(String iso) {

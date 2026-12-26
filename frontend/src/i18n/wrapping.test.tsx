@@ -7,8 +7,12 @@ import { PageHead } from '../ui/PageHead'
 import { renderWithIntl } from '../test/renderWithIntl'
 import { render } from '@testing-library/react'
 import { App } from '../app/App'
+import { installMockApi, type MockApi } from '../test/mockApi'
+
+let api: MockApi
 
 const shellCss = readFileSync(path.resolve(process.cwd(), 'src/styles/shell.css'), 'utf8')
+const jobsCss = readFileSync(path.resolve(process.cwd(), 'src/styles/jobs.css'), 'utf8')
 
 function ruleBody(css: string, selector: string): string {
   const ruleStart = css.indexOf(`${selector} {`)
@@ -34,16 +38,20 @@ describe('long, pseudo and CJK text', () => {
     expect(appRule).toMatch(/grid-template-rows:\s*auto\s+1fr/)
   })
 
-  it('renders the shell in the pseudo locale without truncation helpers', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({ storage: 'local', model: { available: false }, disclosureVersion: 1 }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      ),
+  it('keeps a readable value column when the Job fields card is narrow', () => {
+    expect(ruleBody(jobsCss, '.field-list')).toMatch(/container-type:\s*inline-size/)
+    expect(ruleBody(jobsCss, '.field-row')).toMatch(
+      /grid-template-columns:\s*160px\s+minmax\(180px,\s*1fr\)\s+minmax\(0,\s*auto\)/,
     )
+    expect(ruleBody(jobsCss, '.field-row .f-meta')).toMatch(/max-width:\s*240px/)
+    const narrowStart = jobsCss.indexOf('@container (max-width: 680px)')
+    expect(narrowStart).toBeGreaterThan(-1)
+    const narrow = jobsCss.slice(narrowStart, narrowStart + 400)
+    expect(narrow).toMatch(/grid-template-columns:\s*minmax\(110px,\s*148px\)\s+minmax\(0,\s*1fr\)/)
+    expect(narrow).toMatch(/\.field-row \.f-meta\s*\{[^}]*grid-column:\s*2/)
+  })
+
+  it('renders the shell in the pseudo locale without truncation helpers', async () => {
     window.history.pushState({}, '', '/?locale=en-XA')
     render(<App />)
     await screen.findByRole('heading', { level: 1 })
@@ -64,6 +72,12 @@ describe('long, pseudo and CJK text', () => {
 
 beforeEach(() => {
   window.localStorage.clear()
+  api = installMockApi()
+  api.on('GET', '/workspace', () => ({
+    body: { storage: 'local', model: { available: false }, disclosureVersion: 1 },
+  }))
+  api.on('GET', '/workspace/delete-all', () => ({ body: { state: 'ready', generation: '0' } }))
+  api.on('GET', '/jobs', () => ({ body: [] }))
 })
 
 afterEach(() => {

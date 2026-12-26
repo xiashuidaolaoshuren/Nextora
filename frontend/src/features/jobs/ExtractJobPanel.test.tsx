@@ -2,13 +2,33 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockApi } from '../../test/mockApi'
 import { renderAt } from '../../test/renderApp'
+import { useMatch } from '../matching/useMatch'
 import { ExtractJobPanel } from './ExtractJobPanel'
 import { useJob } from './useJob'
+import { useJobs } from './useJobs'
 
-// Stands in for the Job page: an active Job query is what the extraction re-reads.
+// Stands in for the Job page: active Job, match and list queries are what extraction refreshes.
 function JobProbe() {
   useJob(JOB_ID)
+  useMatch(JOB_ID)
+  useJobs()
   return null
+}
+
+const MATCH_VIEW = {
+  jobId: '22222222-2222-4222-8222-222222222222',
+  rulesVersion: 'v3',
+  assessedAt: '2026-12-23T08:00:00Z',
+  assessmentDate: '2026-12-23',
+  fit: {
+    state: 'not_run',
+    refreshing: false,
+    inputRevision: { jobRequirementsRevision: 1, confirmedEvidenceRevision: 0 },
+    refreshSequence: 0,
+    mappings: [],
+  },
+  eligibility: [],
+  preferences: [],
 }
 
 const JOB_ID = '22222222-2222-4222-8222-222222222222'
@@ -120,6 +140,8 @@ describe('extraction results', () => {
     reply: () => { body: unknown } | Promise<{ body: unknown }>,
   ) {
     mount(api, DEEPSEEK, true)
+    api.on('GET', `/jobs/${JOB_ID}/match`, () => ({ body: MATCH_VIEW }))
+    api.on('GET', '/jobs', () => ({ body: [] }))
     api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: { id: JOB_ID, status: 'manual', createdAt: '2026-11-20T08:00:00Z', updatedAt: '2026-11-20T08:00:00Z', fieldOrigins: {}, requirements: [], requirementsRevision: 1, languageRequirements: [] } }))
     api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-1' } }))
     let token = 0
@@ -160,7 +182,39 @@ describe('extraction results', () => {
     await waitFor(() =>
       expect(api.requests.filter((r) => r.method === 'GET' && r.path === `/jobs/${JOB_ID}`).length).toBeGreaterThan(0),
     )
+    await waitFor(() => {
+      const reads = (path: string) => api.requests.filter((r) => r.method === 'GET' && r.path === path).length
+      expect(reads(`/jobs/${JOB_ID}`)).toBeGreaterThan(1)
+      expect(reads(`/jobs/${JOB_ID}/match`)).toBeGreaterThan(1)
+      expect(reads('/jobs')).toBeGreaterThan(1)
+    })
+    expect(api.requests.filter((r) => r.method === 'POST' && r.path === `/jobs/${JOB_ID}/extraction`)).toHaveLength(1)
   })
+
+  it.each([false, true])(
+    'a deliberate second Send after a terminal result (replayed=%s) starts a fresh action and grant',
+    async (replayed) => {
+      const api = installMockApi()
+      mountWithSend(api, () => ({ body: { callId: null, disposition: 'completed', replayed } }))
+
+      await sendFromDialog()
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        replayed ? 'This extraction was already applied to the job.' : 'Fields were extracted. Check each one below.',
+      )
+      await waitFor(() => expect(api.requests.filter((r) => r.method === 'GET' && r.path === `/jobs/${JOB_ID}`).length).toBeGreaterThan(1))
+
+      await sendFromDialog()
+      await waitFor(() => expect(api.requests.filter((r) => r.path === `/jobs/${JOB_ID}/extraction`)).toHaveLength(2))
+      const grants = api.requests.filter((r) => r.method === 'POST' && r.path === '/confirmations')
+      const posts = api.requests.filter((r) => r.path === `/jobs/${JOB_ID}/extraction`).map((r) => r.body)
+      expect(grants).toHaveLength(2)
+      expect((grants[0].body as { actionId: string }).actionId).not.toBe((grants[1].body as { actionId: string }).actionId)
+      expect(posts[1]).toEqual({
+        actionId: (grants[1].body as { actionId: string }).actionId,
+        confirmationToken: 'token-2',
+      })
+    },
+  )
 
   it('says it did not finish, can be dismissed, and a retry starts a new action', async () => {
     const api = installMockApi()

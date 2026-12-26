@@ -235,6 +235,10 @@ public class ProfileRepository {
                 .list();
     }
 
+    void deleteAll(UUID userId) {
+        jdbc.sql("DELETE FROM candidate_profile WHERE user_id = :u").param("u", userId).update();
+    }
+
     private static String dateToString(Date d) {
         return d == null ? null : d.toLocalDate().toString();
     }

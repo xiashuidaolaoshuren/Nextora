@@ -17,7 +17,7 @@ public class SpaFallbackController {
         this.shell = shell;
     }
 
-    @GetMapping({"/", "/jobs/**", "/applications/**", "/evidence/**", "/cvs/**", "/profile/**"})
+    @GetMapping({"/", "/jobs/**", "/applications/**", "/evidence/**", "/cvs/**", "/profile/**", "/settings/**"})
     public ResponseEntity<String> spa() throws IOException {
         return shell.html()
                 .map(html -> ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(html))

@@ -153,9 +153,16 @@ public class EvidenceFitService {
             FitInputRevision pair = new FitInputRevision(job.requirementsRevision(), presence.revision());
             Projection projection = project(
                     attempts, metadata, pair, job.hasRequirements(), presence.present());
-            summaries.put(job.summary().id(), new FitSummaryView(projection.state()));
+            summaries.put(job.summary().id(), new FitSummaryView(summaryStateOf(projection)));
         }
         return summaries;
+    }
+
+    // A Job with nothing to compare is "missing_inputs" in lists, matching the Job page's "Not ready" wording.
+    private static String summaryStateOf(Projection projection) {
+        boolean missing = "FIT_REQUIREMENTS_MISSING".equals(projection.reasonCode())
+                || "FIT_EVIDENCE_MISSING".equals(projection.reasonCode());
+        return "unable_to_assess".equals(projection.state()) && missing ? "missing_inputs" : projection.state();
     }
 
     private Map<UUID, FitActionMetadata> metadataFor(List<EvidenceFitRepository.Attempt> attempts) {

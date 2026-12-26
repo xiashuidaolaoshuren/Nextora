@@ -29,12 +29,12 @@ const evidence = [
   { id: EV_A, kind: 'project', title: 'Built SQL reports', description: '', status: 'confirmed' },
 ]
 
-function mount(api: ReturnType<typeof installMockApi>, fit: FitView) {
+function mount(api: ReturnType<typeof installMockApi>, fit: FitView, jobOverride: Job = job) {
   api.on('GET', '/evidence', () => ({ body: evidence }))
   api.on('GET', '/workspace', () => ({
     body: { storage: 'local', model: { available: true, provider: 'Anthropic', model: 'claude-sonnet-5-5' }, disclosureVersion: 1 },
   }))
-  renderAt(<FitPanel job={job} fit={fit} />, { path: `/jobs/${JOB_ID}`, routePattern: '/jobs/:jobId' })
+  renderAt(<FitPanel job={jobOverride} fit={fit} />, { path: `/jobs/${JOB_ID}`, routePattern: '/jobs/:jobId' })
 }
 
 describe('FitPanel states', () => {
@@ -66,6 +66,24 @@ describe('FitPanel states', () => {
     const excel = screen.getByText('Excel').closest('li') as HTMLElement
     expect(within(excel).getByText('None')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/%|\bscore\b|\bband\b/i)
+  })
+
+  it('does not present mappings from an older job requirements revision as current support', async () => {
+    const api = installMockApi()
+    mount(
+      api,
+      {
+        ...base,
+        state: 'current',
+        mappings: [{ requirementId: REQ_MUST, support: 'direct', evidenceIds: [EV_A], note: 'Used SQL daily.' }],
+      },
+      { ...job, requirementsRevision: 4 } as Job,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Evidence fit' })).toBeInTheDocument()
+    expect(screen.getByText('Refreshing evidence fit…')).toBeInTheDocument()
+    expect(screen.queryByText('Current')).toBeNull()
+    expect(screen.queryByText('SQL')).toBeNull()
   })
 
   it('shows stale as a banner with no current rows', async () => {

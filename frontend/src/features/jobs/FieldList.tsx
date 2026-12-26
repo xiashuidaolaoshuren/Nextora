@@ -1,10 +1,13 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
+import { useIntl, type IntlShape } from 'react-intl'
 import { fieldErrorMessageId, type ProblemBody } from '../../api/problem'
 import type { MessageId } from '../../i18n/messages'
 import { useT } from '../../i18n/useT'
 import { ErrorNotice } from '../../ui/ErrorNotice'
 import { DeadlineCell } from '../applications/DeadlineCell'
-import type { Job } from './jobVm'
+import { formatDate } from '../common/dates'
+import type { Job, JobReviewVm } from './jobVm'
+import { sourceSegments } from './sourceSegments'
 import { useJobPatch, type PatchJobBody } from './useJobPatch'
 
 type FieldKey =
@@ -75,6 +78,53 @@ const SERVER_FIELD_ROWS: Record<string, FieldKey> = {
   'fields.experienceLevel': 'experienceLevel',
 }
 
+// Why a scalar suggestion was held back for review. Each key is written out in full for the catalog check.
+const REVIEW_REASON_IDS = {
+  CANDIDATE_PROTECTED: 'job.review.reason.CANDIDATE_PROTECTED',
+  LEGACY_AMBIGUOUS: 'job.review.reason.LEGACY_AMBIGUOUS',
+  AMBIGUOUS_ATTRIBUTION: 'job.review.reason.AMBIGUOUS_ATTRIBUTION',
+  INVALID_EXTRACTED_VALUE: 'job.review.reason.INVALID_EXTRACTED_VALUE',
+  QUOTE_MISMATCHES_VALUE: 'job.review.reason.QUOTE_MISMATCHES_VALUE',
+  INVALID_SALARY_RANGE: 'job.review.reason.INVALID_SALARY_RANGE',
+} as const satisfies Record<string, MessageId>
+
+// A held-back scalar suggestion as plain text. Unknown shapes and labels stay visible as sent.
+function proposalLabel(
+  field: string,
+  proposal: unknown,
+  t: ReturnType<typeof useT>,
+  intl: IntlShape,
+): string | null {
+  if (proposal == null) {
+    return null
+  }
+  if (typeof proposal === 'number') {
+    const amount = intl.formatNumber(proposal)
+    if (field === 'salaryMinHkdMonthly') {
+      return t('job.review.suggestedSalaryMin', { amount })
+    }
+    if (field === 'salaryMaxHkdMonthly') {
+      return t('job.review.suggestedSalaryMax', { amount })
+    }
+    return t('job.review.suggestedValue', { value: amount })
+  }
+  if (typeof proposal !== 'string') {
+    return null
+  }
+  const options = ENUM_OPTIONS[field as FieldKey]
+  if (options) {
+    const option = options.find((candidate) => candidate.value === proposal)
+    return t('job.review.suggestedValue', { value: option ? t(option.labelId) : proposal })
+  }
+  if (field === 'deadline' && /^\d{4}-\d{2}-\d{2}$/.test(proposal)) {
+    const parsed = new Date(`${proposal}T00:00:00Z`)
+    if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === proposal) {
+      return t('job.review.suggestedValue', { value: formatDate(proposal, intl.locale) })
+    }
+  }
+  return t('job.review.suggestedValue', { value: proposal })
+}
+
 interface Draft {
   value: string
   min: string
@@ -120,8 +170,31 @@ function problemOf(error: unknown): ProblemBody | null {
   return typeof error === 'object' && error !== null ? (error as ProblemBody) : null
 }
 
+function usableSpan(job: Job, review: JobReviewVm | undefined): boolean {
+  if (!job.rawText || !review?.span || !review.quote) {
+    return false
+  }
+  const { start, end } = review.span
+  if (
+    (job.sanitizations ?? []).some(
+      (notice) =>
+        notice.reason === 'apparent_model_instruction' &&
+        notice.start != null &&
+        notice.end != null &&
+        start < notice.end &&
+        notice.start < end,
+    )
+  ) {
+    return false
+  }
+  return sourceSegments(job.rawText, [{ id: 'review', start, end, quote: review.quote }]).some(
+    (segment) => segment.id === 'review',
+  )
+}
+
 export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (field: string) => void }) {
   const t = useT()
+  const intl = useIntl()
   const save = useJobPatch(job.id)
   const [editing, setEditing] = useState<FieldKey | null>(null)
   const [draft, setDraft] = useState<Draft>({ value: '', min: '', max: '' })
@@ -297,35 +370,124 @@ export function FieldList({ job, onShowSource }: { job: Job; onShowSource?: (fie
       <div className="field-list">
         {keys.map((key) => {
           const label = t(LABEL_IDS[key])
-          const origin = job.fieldOrigins?.[key] ?? null
-          const review = (job.reviews ?? []).find((r) => r.field === key) ?? null
-          const verified = review?.quoteStatus === 'verified' && review.span != null
-          const needsReview = review?.reviewState === 'needs_review'
+          const reviews = job.reviews ?? []
+          const sources = key === 'salary'
+            ? [
+                {
+                  field: 'salaryMinHkdMonthly',
+                  origin: job.fieldOrigins?.salaryMinHkdMonthly ?? null,
+                  originLabelId: 'job.field.salaryMinOrigin' as MessageId,
+                  quoteAriaId: 'job.review.showSalaryMinQuote' as MessageId,
+                  review: reviews.find((r) => r.field === 'salaryMinHkdMonthly') ?? null,
+                },
+                {
+                  field: 'salaryMaxHkdMonthly',
+                  origin: job.fieldOrigins?.salaryMaxHkdMonthly ?? null,
+                  originLabelId: 'job.field.salaryMaxOrigin' as MessageId,
+                  quoteAriaId: 'job.review.showSalaryMaxQuote' as MessageId,
+                  review: reviews.find((r) => r.field === 'salaryMaxHkdMonthly') ?? null,
+                },
+              ]
+            : [
+                {
+                  field: key,
+                  origin: job.fieldOrigins?.[key] ?? null,
+                  originLabelId: null,
+                  quoteAriaId: null,
+                  review: reviews.find((r) => r.field === key) ?? null,
+                },
+              ]
           return (
             <div className="field-row" id={`field-${key}`} key={key}>
               <div className="f-label">{label}</div>
               <div className="f-value">
                 {editing === key ? renderEditor(key) : renderValue(key)}
-                {review && !verified && editing !== key ? (
-                  <div className="quote-block unverified">
-                    {review.quote ? <span>{t('job.review.quoted', { quote: review.quote })}</span> : null}
-                    <span className="q-cta">{t('job.review.unverified')}</span>
-                  </div>
-                ) : null}
+                {editing !== key
+                  ? sources.map(({ field, review }) => {
+                      if (!review) return null
+                      const verified = review.quoteStatus === 'verified'
+                      const navigable = verified && usableSpan(job, review)
+                      const needsReview = review.reviewState === 'needs_review'
+                      const suggestion = needsReview ? proposalLabel(field, review.proposal, t, intl) : null
+                      const reasonId =
+                        needsReview && review.reasonCode && Object.hasOwn(REVIEW_REASON_IDS, review.reasonCode)
+                          ? REVIEW_REASON_IDS[review.reasonCode as keyof typeof REVIEW_REASON_IDS]
+                          : null
+                      const suggestedLine = suggestion ? (
+                        <span className="suggested-val">{suggestion}</span>
+                      ) : null
+                      const reasonLine = reasonId ? <span className="review-reason">{t(reasonId)}</span> : null
+                      return (
+                        <div key={field}>
+                          {verified && needsReview ? (
+                            <div className="quote-block verified">
+                              <span>{t('job.review.verifiedNeedsReview')}</span>
+                              {suggestedLine}
+                              {reasonLine}
+                            </div>
+                          ) : null}
+                          {verified && !navigable ? (
+                            <div className="quote-block verified">
+                              <span>{t('job.review.verifiedNoSpan')}</span>
+                            </div>
+                          ) : null}
+                          {review.quoteStatus === 'none' ? (
+                            <div className="quote-block">
+                              <span>{t('job.review.noQuote')}</span>
+                              {suggestedLine}
+                              {reasonLine}
+                            </div>
+                          ) : null}
+                          {review.quoteStatus === 'unverified' ? (
+                            <div className="quote-block unverified">
+                              {review.quote ? <span>{t('job.review.quoted', { quote: review.quote })}</span> : null}
+                              <span className="q-cta">{t('job.review.unverified')}</span>
+                              {suggestedLine}
+                              {reasonLine}
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })
+                  : null}
               </div>
               <div className="f-meta">
-                {origin ? <span className="tag tag-origin">{t(originMessage(origin))}</span> : null}
-                {needsReview ? <span className="tag tag-review">{t('job.review.needsReview')}</span> : null}
-                {verified ? (
-                  <button
-                    type="button"
-                    className="quote-btn"
-                    aria-label={t('job.review.showQuote', { field: label })}
-                    onClick={() => onShowSource?.(key)}
-                  >
-                    {t('job.review.quote')}
-                  </button>
-                ) : null}
+                {sources.map(({ field, origin, originLabelId }) =>
+                  origin ? (
+                    <span className="tag tag-origin" key={field}>
+                      {originLabelId
+                        ? t(originLabelId, { origin: t(originMessage(origin)) })
+                        : t(originMessage(origin))}
+                    </span>
+                  ) : null,
+                )}
+                {editing !== key
+                  ? sources.map(({ field, review, quoteAriaId }) => {
+                      if (!review) return null
+                      const navigable = review.quoteStatus === 'verified' && usableSpan(job, review)
+                      const needsReview = review.reviewState === 'needs_review'
+                      return (
+                        <span className="od-cluster" key={field}>
+                          {needsReview ? <span className="tag tag-review">{t('job.review.needsReview')}</span> : null}
+                          {navigable ? (
+                            <button
+                              type="button"
+                              className="quote-btn"
+                              data-source-field={field}
+                              aria-label={
+                                quoteAriaId
+                                  ? t(quoteAriaId)
+                                  : t('job.review.showQuote', { field: label })
+                              }
+                              onClick={() => onShowSource?.(field)}
+                            >
+                              {t('job.review.quote')}
+                            </button>
+                          ) : null}
+                        </span>
+                      )
+                    })
+                  : null}
                 {editing === key ? null : (
                   <button
                     type="button"

@@ -13,6 +13,26 @@ import { toJobRowVm } from './jobVm'
 import { NewJobDialog } from './NewJobDialog'
 import { DeadlineCell } from '../applications/DeadlineCell'
 import { useJobs } from './useJobs'
+import type { MessageId } from '../../i18n/messages'
+import type { FitStateVm } from '../matching/fitVm'
+
+// Tags for the stored fit state, the same wording and classes as the Job page's fit panel.
+const FIT_TAG: Record<FitStateVm, { id: MessageId; cls: string }> = {
+  notRun: { id: 'fit.state.notRun', cls: 'st-notrun' },
+  current: { id: 'fit.state.current', cls: 'st-current' },
+  stale: { id: 'fit.state.stale', cls: 'st-stale' },
+  unable: { id: 'fit.state.unable', cls: 'st-unable' },
+  missingInputs: { id: 'fit.state.missing', cls: 'st-unknown' },
+}
+
+function FitCell({ state }: { state: FitStateVm | null }) {
+  const t = useT()
+  if (state === null) {
+    return null
+  }
+  const tag = FIT_TAG[state]
+  return <span className={`tag ${tag.cls}`}>{t(tag.id)}</span>
+}
 
 // Advisory counts only. The server computes them; this component only displays them.
 function EligibilityCounts({ counts }: { counts: { conflictCount: number; unknownCount: number } | null }) {
@@ -127,6 +147,7 @@ export function JobsPage() {
                 <tr>
                   <th scope="col">{t('jobs.column.job')}</th>
                   <th scope="col">{t('jobs.column.eligibility')}</th>
+                  <th scope="col">{t('jobs.column.fit')}</th>
                   <th scope="col">{t('jobs.column.deadline')}</th>
                 </tr>
               </thead>
@@ -142,9 +163,15 @@ export function JobsPage() {
                         {row.title.kind === 'untitled' ? t('jobs.untitled') : row.title.value}
                       </button>
                       {row.company ? <span className="cell-sub">{row.company}</span> : null}
+                      {row.posterVia ? (
+                        <span className="cell-sub">{t('jobs.poster.via', { poster: row.posterVia })}</span>
+                      ) : null}
                     </td>
                     <td>
                       <EligibilityCounts counts={row.eligibility} />
+                    </td>
+                    <td>
+                      <FitCell state={row.fit} />
                     </td>
                     <td>
                       <DeadlineCell deadline={row.deadline} />

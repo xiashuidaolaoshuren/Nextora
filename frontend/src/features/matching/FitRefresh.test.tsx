@@ -136,6 +136,30 @@ describe('FitRefresh retry rules', () => {
     expect(posts(api)[1].body).toEqual(posts(api)[0].body)
   })
 
+  it.each([
+    [
+      'a completed result with every row unusable',
+      { ...COMPLETED, fit: { ...COMPLETED.fit, state: 'unable_to_assess', reasonCode: 'FIT_PROVIDER_FAILED' } },
+    ],
+    ['a replayed terminal result', { ...COMPLETED, replayed: true }],
+  ])('starts a fresh action and grant after %s', async (_label, terminalBody) => {
+    const api = installMockApi()
+    api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-token' } }))
+    let grant = 0
+    api.on('POST', '/confirmations', () => ({ body: { confirmationToken: `grant-${++grant}` } }))
+    api.on('POST', `/jobs/${JOB_ID}/match/evidence-fit`, () => ({ body: terminalBody }))
+    mount(api, ANTHROPIC)
+
+    await sendFromButton()
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check evidence fit with Anthropic' })).toBeEnabled())
+    await sendFromButton()
+    await waitFor(() => expect(posts(api)).toHaveLength(2))
+
+    expect(grants(api)).toHaveLength(2)
+    expect(posts(api)[1].body).not.toEqual(posts(api)[0].body)
+  })
+
   it('starts a fresh action after a recorded failed result', async () => {
     const api = installMockApi()
     api.on('GET', '/confirmations/session', () => ({ body: { csrfToken: 'csrf-token' } }))

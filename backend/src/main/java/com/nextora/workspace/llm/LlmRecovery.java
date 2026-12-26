@@ -20,6 +20,7 @@ class LlmRecovery implements SmartInitializingSingleton {
 
     @Override
     public void afterSingletonsInstantiated() {
+        if (gate.state().purgePending()) return;
         gate.inOwnerTransaction(() -> {
             actions.interruptOpenActions(user.userId(), gate.currentEpoch());
             return null;

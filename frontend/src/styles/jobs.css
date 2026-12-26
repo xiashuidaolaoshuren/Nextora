@@ -215,8 +215,10 @@
   min-width: 0;
 }
 .req-add > .select {
-  flex: 0 0 auto;
+  flex: 1 1 10rem;
   width: auto;
+  min-width: 0;
+  max-width: 100%;
 }
 .req-add > .btn {
   flex: 0 0 auto;
@@ -265,10 +267,11 @@
 }
 .field-list {
   display: grid;
+  container-type: inline-size;
 }
 .field-row {
   display: grid;
-  grid-template-columns: 170px minmax(0, 1fr) auto;
+  grid-template-columns: 160px minmax(180px, 1fr) minmax(0, auto);
   gap: var(--s4);
   padding: var(--s4) var(--s6);
   border-bottom: 1px solid var(--border);
@@ -304,7 +307,20 @@
   gap: 6px;
   justify-content: flex-end;
   align-items: center;
-  max-width: 300px;
+  max-width: 240px;
+}
+/* In a narrow fields card the meta row drops under the value so the value keeps a readable width. */
+@container (max-width: 680px) {
+  .field-row {
+    grid-template-columns: minmax(110px, 148px) minmax(0, 1fr);
+    gap: var(--s2) var(--s4);
+    padding: var(--s4) var(--s5);
+  }
+  .field-row .f-meta {
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: none;
+  }
 }
 .edit-inline {
   display: grid;
@@ -390,8 +406,22 @@ dialog.dlg::backdrop {
 }
 
 @media (max-width: 1180px) {
+  /* minmax(0, 1fr): a single track must shrink to the screen, not grow to the widest unbroken word. */
   .job-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .job-layout > * {
+    min-width: 0;
+  }
+  /* The right-hand column is one track too, and card headers may wrap so the action drops below its title. */
+  .job-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .job-details > * {
+    min-width: 0;
+  }
+  .job-details .card-head {
+    flex-wrap: wrap;
   }
   .orig-pane {
     position: static;
@@ -409,9 +439,48 @@ dialog.dlg::backdrop {
     padding: var(--s4);
   }
   .field-row .f-meta {
+    grid-column: auto;
     justify-content: flex-start;
     max-width: none;
   }
+}
+
+/* Pending per-item suggestions in the condition editors. */
+.pending-reviews {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: #FBF9F6;
+}
+.pending-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.pending-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+/* The add form takes a full row under its suggestion. */
+.suggestion-form {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.pending-text {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Ported from the approved prototype: origin and review tags, quote links, and the highlighted original span. */
@@ -423,8 +492,14 @@ dialog.dlg::backdrop {
 .quote-block{display:block;width:100%;text-align:left;background:#FBF9F6;border:1px solid var(--border);border-radius:var(--r-md);padding:8px 12px;font-size:var(--fs-sm);line-height:1.5}
 .quote-block.unverified{border-style:dashed;background:#fff}
 .quote-block .q-cta{display:flex;align-items:center;gap:4px;font-size:var(--fs-xs);color:var(--ink-muted);margin-top:4px;font-weight:600}
+.quote-block .suggested-val{display:block;font-weight:600;margin-top:4px;overflow-wrap:anywhere}
+.quote-block .review-reason{display:block;font-size:var(--fs-xs);color:var(--stale-ink);margin-top:2px}
 mark.quote{background:transparent;color:inherit;border-bottom:1.5px dotted #B3ABA0;border-radius:3px;transition:background-color var(--dur) var(--ease-out)}
 mark.quote.is-hl{background:var(--hl);border-bottom:2px solid var(--hl-edge);box-shadow:0 0 0 3px var(--hl)}
 /* Ported from the approved prototype: the model action stacks its button above its disclosure. */
 .model-action{display:grid;gap:4px;justify-items:start}
 .model-action .btn .od-icon{--od-icon-size:15px}
+
+/* Text withheld from model input: marked, with a note that stays with the original text. */
+mark.excluded{background:var(--state-unknown-tint, #EEEBE6);color:inherit;border-bottom:1.5px dashed var(--ink-muted);border-radius:3px}
+.excluded-note{font-size:var(--fs-xs);color:var(--ink-muted);margin-top:var(--s3)}

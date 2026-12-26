@@ -37,7 +37,7 @@ public class EvidenceService {
     }
 
     public List<EvidenceDtos.Item> list() {
-        return repository.listVisible(currentUser.userId());
+        return gate.inOwnerTransaction(() -> repository.listVisible(currentUser.userId()));
     }
 
     /** Called by CV deletion inside its owner transaction; idempotent. */
@@ -119,7 +119,13 @@ public class EvidenceService {
         });
     }
 
+    public void deleteAllForOwner(UUID owner) {
+        if (!currentUser.userId().equals(owner)) throw new ResourceNotFoundException();
+        repository.deleteAll(owner);
+    }
+
     public EvidenceDtos.Item find(UUID id) {
-        return repository.findVisible(currentUser.userId(), id).orElseThrow(ResourceNotFoundException::new);
+        return gate.inOwnerTransaction(
+                () -> repository.findVisible(currentUser.userId(), id).orElseThrow(ResourceNotFoundException::new));
     }
 }

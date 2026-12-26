@@ -118,6 +118,43 @@ class JobExtractionApiTest {
     }
 
     @Test
+    void extractionPreservesRequirementsAndConditionsSuppliedAtCreation() throws Exception {
+        fake.reply.set(REPLY);
+        String cookie = interaction();
+        String body = """
+                {"rawText":%s,"requirements":[{"text":"Keep manual duty","priority":"must_have"}],
+                 "languageRequirements":[{"language":"mandarin","level":"basic"}],
+                 "workRightsRestrictions":[{"kind":"permanent_residency","timing":"current"}],
+                 "graduationConditions":[{"acceptsExpected":true,"windowKind":"cohort","cohortYear":2026,"degreeLevel":"bachelor"}],
+                 "experienceCaps":[{"maxMonths":12,"scope":"total_full_time"}]}
+                """.formatted(json.writeValueAsString(RAW));
+        String created = client().post().uri("/api/v1/jobs").header(HttpHeaders.COOKIE, cookie)
+                .contentType(MediaType.APPLICATION_JSON).body(body)
+                .retrieve().toEntity(String.class).getBody();
+        JsonNode before = json.readTree(created).get("job");
+        UUID jobId = UUID.fromString(before.get("id").asString());
+        UUID action = UUID.randomUUID();
+        String token = token(cookie, jobId, action);
+
+        JsonNode result = extract(cookie, jobId, action, token);
+        JsonNode job = result.get("job");
+        assertThat(result.get("disposition").asString()).isEqualTo("completed");
+        assertThat(job.get("requirementsRevision").asLong()).isEqualTo(before.get("requirementsRevision").asLong());
+        assertThat(job.get("requirements").get(0).get("id").asString())
+                .isEqualTo(before.get("requirements").get(0).get("id").asString());
+        assertThat(job.get("requirements").get(0).get("text").asString()).isEqualTo("Keep manual duty");
+        assertThat(job.get("languageRequirements").get(0).get("id").asString())
+                .isEqualTo(before.get("languageRequirements").get(0).get("id").asString());
+        assertThat(job.get("workRightsRestrictions").get(0).get("kind").asString()).isEqualTo("permanent_residency");
+        assertThat(job.get("graduationConditions").get(0).get("cohortYear").asInt()).isEqualTo(2026);
+        assertThat(job.get("experienceCaps").get(0).get("maxMonths").asInt()).isEqualTo(12);
+        for (String key : java.util.List.of("requirements", "languageRequirements", "workRightsRestrictions",
+                "graduationConditions", "experienceCaps")) {
+            assertThat(job.get("fieldOrigins").get(key).asString()).as(key).isEqualTo("manual");
+        }
+    }
+
+    @Test
     void invalidRequestShapeAndUnavailableTextMakeNoProviderCall() throws Exception {
         String cookie = interaction();
         String created = client().post().uri("/api/v1/jobs").header(HttpHeaders.COOKIE, cookie)
@@ -135,6 +172,42 @@ class JobExtractionApiTest {
             assertThat(e.getStatusCode().value()).isEqualTo(400);
         }
         assertThat(fake.calls).hasValue(before);
+    }
+
+    @Test
+    void oneQuoteNamingSeveralLanguagesBecomesOneConditionEachPlusASuggestionForTheRest() throws Exception {
+        String quote = "Fluent in Cantonese and English; good command of written Chinese";
+        fake.reply.set("""
+                {"title":null,"hiringCompany":null,"posterName":null,"posterType":null,"district":null,
+                 "workMode":null,"salaryMinHkdMonthly":null,"salaryMaxHkdMonthly":null,"deadline":null,
+                 "employmentType":null,"experienceLevel":null,
+                 "conditions":[{"kind":"language","text":"Fluent Cantonese","quote":"%1$s"},
+                               {"kind":"language","text":"Fluent English","quote":"%1$s"}],
+                 "requirements":[]}
+                """.formatted(quote));
+        String cookie = interaction();
+        String created = client().post().uri("/api/v1/jobs").header(HttpHeaders.COOKIE, cookie)
+                .contentType(MediaType.APPLICATION_JSON).body("{\"rawText\":" + json.writeValueAsString(quote) + "}")
+                .retrieve().toEntity(String.class).getBody();
+        UUID jobId = UUID.fromString(json.readTree(created).get("job").get("id").asString());
+        UUID action = UUID.randomUUID();
+
+        JsonNode job = extract(cookie, jobId, action, token(cookie, jobId, action)).get("job");
+
+        assertThat(job.get("languageRequirements")).hasSize(2);
+        assertThat(job.get("languageRequirements").findValuesAsString("language"))
+                .containsExactlyInAnyOrder("cantonese", "english");
+        assertThat(java.util.stream.StreamSupport.stream(job.get("reviews").spliterator(), false)
+                .filter(review -> "needs_review".equals(review.get("reviewState").asString())
+                        && "languageRequirements".equals(review.get("field").asString())))
+                .hasSize(1);
+        JsonNode match = json.readTree(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .header(HttpHeaders.COOKIE, cookie).retrieve().body(String.class));
+        assertThat(java.util.stream.StreamSupport.stream(match.get("eligibility").spliterator(), false)
+                .filter(row -> "language".equals(row.get("dimension").asString()))
+                .map(row -> row.get("reasonCode").asString()))
+                .containsExactlyInAnyOrder("PROFILE_FACT_MISSING", "PROFILE_FACT_MISSING",
+                        "INCOMPARABLE_LANGUAGE_MODALITY");
     }
 
     private JsonNode findReview(JsonNode job, String field, String state) {

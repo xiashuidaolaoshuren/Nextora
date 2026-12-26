@@ -35,9 +35,9 @@ const job = {
   ],
 }
 
-function renderPage() {
+function renderPage(overrides: Record<string, unknown> = job) {
   const api = installMockApi()
-  api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: job }))
+  api.on('GET', `/jobs/${JOB_ID}`, () => ({ body: overrides }))
   api.on('GET', `/jobs/${JOB_ID}/match`, () => ({
     body: { jobId: JOB_ID, rulesVersion: 'v1', assessedAt: '2026-11-20T08:00:00Z', assessmentDate: '2026-11-20', fit: { state: 'not_run', refreshing: false, inputRevision: { jobRequirementsRevision: 0, confirmedEvidenceRevision: 0 }, refreshSequence: 0, mappings: [] }, eligibility: [], preferences: [] },
   }))
@@ -49,6 +49,41 @@ function renderPage() {
 
 const quoteButton = () => screen.findByRole('button', { name: 'Show Poster type quote in the original text' })
 
+describe('showing shared salary source spans', () => {
+  it('returns focus to the exact bound control when both salary bounds share one quote', async () => {
+    const raw = 'Pay HK$30,000 a month.'
+    const start = raw.indexOf('HK$30,000')
+    const shared = {
+      ...job,
+      rawText: raw,
+      salaryMinHkdMonthly: 30000,
+      salaryMaxHkdMonthly: 30000,
+      fieldOrigins: { salaryMinHkdMonthly: 'extracted', salaryMaxHkdMonthly: 'extracted' },
+      reviews: ['salaryMinHkdMonthly', 'salaryMaxHkdMonthly'].map((field, index) => ({
+        field,
+        origin: 'extracted',
+        reviewState: 'accepted',
+        quoteStatus: 'verified',
+        quote: 'HK$30,000',
+        span: { start, end: start + 9 },
+        reasonCode: null,
+        itemId: null,
+        index,
+      })),
+    }
+    renderPage(shared)
+    const maxButton = await screen.findByRole('button', { name: 'Show maximum salary quote in the original text' })
+    fireEvent.click(maxButton)
+    await waitFor(() => expect(document.querySelector('mark.quote.is-hl')).not.toBeNull())
+    expect(document.querySelector('mark.quote.is-hl')?.textContent).toBe('HK$30,000')
+    expect(screen.getByRole('status')).toHaveTextContent('Showing quote for Salary range (HKD)')
+
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    await waitFor(() => expect(maxButton).toHaveFocus())
+    expect(document.querySelector('mark.quote.is-hl')).toBeNull()
+  })
+})
+
 describe('showing a verified quote in the original text', () => {
   it('highlights exactly the server span, moves focus to it and announces it', async () => {
     renderPage()
@@ -59,6 +94,17 @@ describe('showing a verified quote in the original text', () => {
     expect(mark.textContent).toBe(QUOTE)
     expect(document.activeElement).toBe(mark)
     expect(screen.getByRole('status')).toHaveTextContent('Showing quote for Poster type')
+  })
+
+  it('returns focus to the quote control after Escape clears the highlight', async () => {
+    renderPage()
+    const button = await quoteButton()
+    fireEvent.click(button)
+    await waitFor(() => expect(document.querySelector('mark.quote.is-hl')).not.toBeNull())
+
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    await waitFor(() => expect(document.querySelector('mark.quote.is-hl')).toBeNull())
+    expect(button).toHaveFocus()
   })
 
   it('clears the highlight on Escape', async () => {

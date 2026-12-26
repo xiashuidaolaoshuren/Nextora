@@ -95,6 +95,39 @@ class JobIntakeTest {
     }
 
     @Test
+    void longVariedAdsSaveExactlyAndDuplicateKeysStillUseFullEquality() throws Exception {
+        StringBuilder en = new StringBuilder("Senior Harbour Analyst — autonomous payments team.\n");
+        for (int i = 0; i < 180; i++) {
+            en.append("Responsibility ").append(Integer.toString(i * 7919, 36)).append(": reconcile ")
+                    .append(Integer.toString(i * 104729 + 17, 36)).append(" ledgers across regional ").append(i).append(".\n");
+        }
+        String first = en.toString();
+        String second = "  " + first.replace("\n", "\r\n") + "  ";
+        String prefixSibling = first.substring(0, first.length() - 120) + "Different final duty.";
+
+        JsonNode firstCreated = objectMapper.readTree(client().post().uri("/api/v1/jobs")
+                .contentType(MediaType.APPLICATION_JSON).body(objectMapper.writeValueAsString(Map.of("rawText", first)))
+                .retrieve().toEntity(String.class).getBody());
+        UUID firstId = UUID.fromString(firstCreated.get("job").get("id").asString());
+        assertThat(firstCreated.get("possibleDuplicates")).isEmpty();
+        assertThat(objectMapper.readTree(client().get().uri("/api/v1/jobs/" + firstId)
+                .retrieve().toEntity(String.class).getBody()).get("rawText").asString()).isEqualTo(first);
+
+        JsonNode secondCreated = objectMapper.readTree(client().post().uri("/api/v1/jobs")
+                .contentType(MediaType.APPLICATION_JSON).body(objectMapper.writeValueAsString(Map.of("rawText", second)))
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(secondCreated.get("possibleDuplicates")).hasSize(1);
+        assertThat(secondCreated.get("possibleDuplicates").get(0).get("id").asString()).isEqualTo(firstId.toString());
+
+        JsonNode siblingCreated = objectMapper.readTree(client().post().uri("/api/v1/jobs")
+                .contentType(MediaType.APPLICATION_JSON).body(objectMapper.writeValueAsString(Map.of("rawText", prefixSibling)))
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(siblingCreated.get("possibleDuplicates")).isEmpty();
+        assertThat(objectMapper.readTree(client().get().uri("/api/v1/jobs/" + siblingCreated.get("job").get("id").asString())
+                .retrieve().toEntity(String.class).getBody()).get("rawText").asString()).isEqualTo(prefixSibling);
+    }
+
+    @Test
     void duplicateWarnsNeverBlocks() throws Exception {
         client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).body("{\"rawText\":\"Same ad body\\nHK\"}").retrieve().toBodilessEntity();
         String respB = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON).body("{\"rawText\":\"Same ad body\\r\\nHK  \"}").retrieve().toEntity(String.class).getBody();
@@ -288,6 +321,31 @@ class JobIntakeTest {
                     assertThat(r.getStatusCode().value()).isEqualTo(400);
                     assertThat(r.getResponseBodyAsString()).contains("VALIDATION_FAILED").contains("experienceCaps[0].maxMonths");
                 });
+
+        String g = client().get().uri("/api/v1/jobs/" + id).retrieve().toEntity(String.class).getBody();
+        assertThat(objectMapper.readTree(g).get("title").asString()).isEqualTo("Original");
+    }
+
+    @Test
+    void patchRejectsMalformedDismissReviewIdsWithoutChangingTheJob() throws Exception {
+        String c = client().post().uri("/api/v1/jobs").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"fields\":{\"title\":\"Original\"}}").retrieve().toEntity(String.class).getBody();
+        UUID id = UUID.fromString(objectMapper.readTree(c).get("job").get("id").asString());
+
+        assertThatThrownBy(() -> client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON)
+                .body("{\"fields\":{\"title\":\"Changed\"},\"dismissReviewIds\":[\"nope\"]}")
+                .retrieve().toEntity(String.class))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> {
+                    var r = (RestClientResponseException) ex;
+                    assertThat(r.getStatusCode().value()).isEqualTo(400);
+                    assertThat(r.getResponseBodyAsString()).contains("VALIDATION_FAILED").contains("dismissReviewIds[0]");
+                });
+        assertThatThrownBy(() -> client().patch().uri("/api/v1/jobs/" + id).contentType(MediaType.APPLICATION_JSON)
+                .body("{\"dismissReviewIds\":[123]}")
+                .retrieve().toEntity(String.class))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> assertThat(((RestClientResponseException) ex).getStatusCode().value()).isEqualTo(400));
 
         String g = client().get().uri("/api/v1/jobs/" + id).retrieve().toEntity(String.class).getBody();
         assertThat(objectMapper.readTree(g).get("title").asString()).isEqualTo("Original");

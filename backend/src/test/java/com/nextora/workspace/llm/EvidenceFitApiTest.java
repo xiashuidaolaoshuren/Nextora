@@ -54,6 +54,43 @@ class EvidenceFitApiTest {
     }
 
     @Test
+    void publishesAFactualQuotedMetricButRejectsAnAggregateJudgmentEvenWhenQuoted() throws Exception {
+        JsonNode job = createJob("Grow sales.", List.of("Grow sales"));
+        UUID jobId = UUID.fromString(job.get("id").asText());
+        UUID requirementId = UUID.fromString(job.get("requirements").get(0).get("id").asText());
+        JsonNode evidence = createEvidence("experience", "Sales growth", "Raised sales by 20% in one year.", "Fictional Co");
+        UUID evidenceId = UUID.fromString(evidence.get("id").asText());
+        fake.reply.set("""
+                {"mappings":[{"requirementId":"%s","support":"direct","evidenceIds":["%s"],
+                "note":"Raised sales by 20%% in one year."}]}
+                """.formatted(requirementId, evidenceId));
+        String cookie = interaction();
+        UUID action = UUID.randomUUID();
+        String token = grant(cookie, jobId, action);
+
+        JsonNode accepted = refresh(cookie, jobId, action, token).get("fit");
+        assertThat(accepted.get("state").asText()).isEqualTo("current");
+        assertThat(accepted.get("mappings").get(0).get("support").asText()).isEqualTo("direct");
+        assertThat(accepted.get("mappings").get(0).get("note").asText()).isEqualTo("Raised sales by 20% in one year.");
+
+        JsonNode secondJob = createJob("Judge sales fit.", List.of("Judge sales fit"));
+        UUID secondJobId = UUID.fromString(secondJob.get("id").asText());
+        UUID secondRequirement = UUID.fromString(secondJob.get("requirements").get(0).get("id").asText());
+        JsonNode secondEvidence = createEvidence("experience", "Review", "Overall fit score is 80%.", "Fictional Co");
+        UUID secondEvidenceId = UUID.fromString(secondEvidence.get("id").asText());
+        fake.reply.set("""
+                {"mappings":[{"requirementId":"%s","support":"direct","evidenceIds":["%s"],
+                "note":"Overall fit score is 80%%."}]}
+                """.formatted(secondRequirement, secondEvidenceId));
+        UUID secondAction = UUID.randomUUID();
+        String secondToken = grant(cookie, secondJobId, secondAction);
+        JsonNode rejected = refresh(cookie, secondJobId, secondAction, secondToken).get("fit");
+        assertThat(rejected.get("mappings").get(0).get("support").asText()).isEqualTo("unable_to_assess");
+        assertThat(rejected.get("mappings").get(0).hasNonNull("note")).isFalse();
+        assertThat(rejected.get("mappings").get(0).get("reasonCode").asText()).isEqualTo("FIT_NOTE_INVALID");
+    }
+
+    @Test
     void malformedOrInjectedRefreshBodiesAreRejectedBeforeAnyWork() throws Exception {
         int callsBefore = fake.calls.get();
         UUID jobId = createJob("SQL required.", List.of("SQL")).get("id").asText().transform(UUID::fromString);
@@ -1024,6 +1061,15 @@ class EvidenceFitApiTest {
         JsonNode stale = fit(cookie, jobId);
         assertThat(stale.get("state").asText()).isEqualTo("stale");
         assertThat(listFitState(cookie, jobId)).isEqualTo("stale");
+    }
+
+    @Test
+    void listSummaryNamesMissingInputsWhenThereIsNothingToCompare() throws Exception {
+        UUID noRequirements = UUID.fromString(createJob("No requirements here.", List.of()).get("id").asText());
+        String cookie = interaction();
+
+        assertThat(fit(cookie, noRequirements).get("state").asText()).isEqualTo("unable_to_assess");
+        assertThat(listFitState(cookie, noRequirements)).isEqualTo("missing_inputs");
     }
 
     private String listFitState(String cookie, UUID jobId) throws Exception {

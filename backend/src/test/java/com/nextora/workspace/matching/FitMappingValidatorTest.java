@@ -103,6 +103,39 @@ class FitMappingValidatorTest {
     }
 
     @Test
+    void allowsOnlyVerifiedFactualMetricsFromTheCitedClaim() {
+        FitSource source = new FitSource(
+                List.of(new FitSource.Requirement(R1, "Grow sales"), new FitSource.Requirement(R2, "Report sales")),
+                List.of(new FitSource.Claim(E1, "achievement", "Sales growth",
+                                "Raised sales by 20% in one year."),
+                        new FitSource.Claim(E2, "achievement", "Review",
+                                "Overall fit score is 80%.")));
+        List<MatchDtos.FitMappingView> rows = FitMappingValidator.validate(source, new FitDraft(List.of(
+                new FitDraft.Mapping(R1, "direct", List.of(E1), "Raised sales by 20% in one year."),
+                new FitDraft.Mapping(R2, "transferable", List.of(E2), "Overall fit score is 80%."))));
+        assertThat(rows.get(0).support()).isEqualTo("direct");
+        assertThat(rows.get(0).note()).isEqualTo("Raised sales by 20% in one year.");
+        assertThat(rows.get(0).reasonCode()).isNull();
+        assertThat(rows.get(1).support()).isEqualTo("unable_to_assess");
+        assertThat(rows.get(1).note()).isNull();
+        assertThat(rows.get(1).reasonCode()).isEqualTo("FIT_NOTE_INVALID");
+
+        List<MatchDtos.FitMappingView> rejected = FitMappingValidator.validate(source, new FitDraft(List.of(
+                new FitDraft.Mapping(R1, "direct", List.of(E2), "Raised sales by 20% in one year."),
+                new FitDraft.Mapping(R2, "none", List.of(), "Overall fit score is 80%."))));
+        assertThat(rejected.get(0).support()).isEqualTo("unable_to_assess");
+        assertThat(rejected.get(0).reasonCode()).isEqualTo("FIT_NOTE_INVALID");
+        assertThat(rejected.get(1).support()).isEqualTo("unable_to_assess");
+        assertThat(rejected.get(1).reasonCode()).isEqualTo("FIT_NOTE_INVALID");
+
+        List<MatchDtos.FitMappingView> tooThinOrChanged = FitMappingValidator.validate(source, new FitDraft(List.of(
+                new FitDraft.Mapping(R1, "direct", List.of(E1), "20%"),
+                new FitDraft.Mapping(R2, "direct", List.of(E1), "Raised sales by 20 percent."))));
+        assertThat(tooThinOrChanged.get(0).reasonCode()).isEqualTo("FIT_NOTE_INVALID");
+        assertThat(tooThinOrChanged.get(1).reasonCode()).isEqualTo("FIT_NOTE_INVALID");
+    }
+
+    @Test
     void rejectsBlankOversizedAndScoringNotes() {
         UUID r4 = UUID.fromString("00000000-0000-0000-0000-000000000004");
         FitSource source = new FitSource(

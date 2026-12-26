@@ -136,7 +136,8 @@ final class JobExtractionMerge {
         for (int index = 0; index < reviews.size(); index++) {
             JobReviewView review = reviews.get(index);
             if (review.itemId() == null && LIST_KEYS.contains(review.field())
-                    && review.proposal() instanceof Map<?, ?> proposal && proposal.containsKey("kind")) {
+                    && review.proposal() instanceof Map<?, ?> proposal
+                    && (proposal.containsKey("kind") || proposal.containsKey("text"))) {
                 UUID synthetic = UUID.nameUUIDFromBytes((current.id() + ":" + review.field() + ":" + index)
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 reviews.set(index, new JobReviewView(review.field(), review.origin(), review.reviewState(),
@@ -207,32 +208,76 @@ final class JobExtractionMerge {
         }
         if ("posterType".equals(key)) {
             return switch (String.valueOf(value)) {
-                case "employer" -> lower.contains("employer") || lower.contains("hiring company");
-                case "recruiter" -> lower.contains("recruit") || lower.contains("agency");
+                case "employer" -> lower.contains("employer") || lower.contains("hiring company")
+                        || quote.contains("僱主") || quote.contains("雇主");
+                case "recruiter" -> lower.contains("recruit") || lower.contains("agency")
+                        || lower.contains("headhunter") || lower.contains("staffing")
+                        || lower.contains("on behalf of")
+                        || quote.contains("招聘機構") || quote.contains("招聘机构")
+                        || quote.contains("獵頭") || quote.contains("猎头")
+                        || quote.contains("人才顧問") || quote.contains("人才顾问")
+                        || quote.contains("人力資源顧問") || quote.contains("人力资源顾问")
+                        || quote.contains("代客戶") || quote.contains("代客户");
                 case "unknown" -> lower.contains("unknown");
                 default -> false;
             };
         }
         if ("workMode".equals(key)) {
             return switch (String.valueOf(value)) {
-                case "onsite" -> lower.contains("onsite") || lower.contains("on-site") || lower.contains("office");
-                case "hybrid" -> lower.contains("hybrid");
-                case "remote" -> lower.contains("remote") || lower.contains("work from home");
+                case "onsite" -> lower.contains("onsite") || lower.contains("on-site") || lower.contains("office")
+                        || lower.contains("in-person")
+                        || quote.contains("現場") || quote.contains("现场")
+                        || quote.contains("實體") || quote.contains("实体")
+                        || quote.contains("辦公室") || quote.contains("办公室");
+                case "hybrid" -> lower.contains("hybrid") || quote.contains("混合");
+                case "remote" -> lower.contains("remote") || lower.contains("work from home")
+                        || lower.contains("wfh")
+                        || quote.contains("遙距") || quote.contains("遥距")
+                        || quote.contains("遠程") || quote.contains("远程")
+                        || quote.contains("在家工作");
                 default -> false;
             };
         }
         if ("employmentType".equals(key)) {
             return switch (String.valueOf(value)) {
-                case "full_time" -> lower.contains("full-time") || lower.contains("full time");
-                case "part_time" -> lower.contains("part-time") || lower.contains("part time");
-                case "contract" -> lower.contains("contract");
-                case "temporary" -> lower.contains("temporary") || lower.contains("temp");
-                case "internship" -> lower.contains("internship") || lower.contains("intern");
+                case "full_time" -> lower.contains("full-time") || lower.contains("full time")
+                        || quote.contains("全職") || quote.contains("全职");
+                case "part_time" -> lower.contains("part-time") || lower.contains("part time")
+                        || quote.contains("兼職") || quote.contains("兼职");
+                case "contract" -> lower.contains("contract") || quote.contains("合約")
+                        || quote.contains("合约") || quote.contains("合同");
+                case "temporary" -> lower.contains("temporary") || lower.contains("temp")
+                        || quote.contains("臨時") || quote.contains("临时") || quote.contains("短期");
+                case "internship" -> lower.contains("internship") || lower.contains("intern")
+                        || quote.contains("實習") || quote.contains("实习");
                 default -> false;
             };
         }
-        if ("experienceLevel".equals(key)) return lower.contains(String.valueOf(value));
-        if ("deadline".equals(key)) return quote.contains(String.valueOf(value));
+        if ("experienceLevel".equals(key)) {
+            return switch (String.valueOf(value)) {
+                case "entry" -> lower.contains("entry") || lower.contains("graduate")
+                        || quote.contains("應屆") || quote.contains("应届")
+                        || quote.contains("見習") || quote.contains("见习")
+                        || quote.contains("入門") || quote.contains("入门");
+                case "junior" -> lower.contains("junior")
+                        || quote.contains("初級") || quote.contains("初级");
+                case "mid" -> lower.contains("mid")
+                        || quote.contains("中級") || quote.contains("中级");
+                case "senior" -> lower.contains("senior")
+                        || quote.contains("資深") || quote.contains("资深")
+                        || quote.contains("高級") || quote.contains("高级");
+                case "lead" -> lower.contains("lead")
+                        || quote.contains("主管") || quote.contains("首席");
+                default -> false;
+            };
+        }
+        if ("deadline".equals(key)) {
+            try {
+                return LocalDate.parse(String.valueOf(value)).equals(JobConditionParser.uniqueExplicitDate(quote));
+            } catch (DateTimeParseException e) {
+                return false;
+            }
+        }
         if (value instanceof Integer number) {
             return quote.replace(",", "").contains(String.valueOf(number));
         }
@@ -310,25 +355,33 @@ final class JobExtractionMerge {
             List<Condition> conditions, String raw, List<JobReviewView> reviews, int[] accepted) {
         List<LanguageRequirementView> result = new ArrayList<>();
         Set<UUID> used = new HashSet<>();
+        Set<JobConditionParser.Language> added = new HashSet<>();
+        Set<String> suggested = new HashSet<>();
         for (Condition c : conditions) {
             if (!"language".equals(c.kind())) continue;
             SourceQuoteVerifier.Verification v = SourceQuoteVerifier.verify(raw, c.quote());
-            JobConditionParser.Parsed parsed = v.verified()
-                    ? JobConditionParser.parse("language", c.text(), c.quote()) : new JobConditionParser.Parsed(null, "UNVERIFIED_QUOTE");
-            if (!parsed.parsed() || !(parsed.value() instanceof JobConditionParser.Language language)) {
-                reviews.add(reviewOnly("languageRequirements", conditionProposal(c), c.quote(), raw, parsed.reasonCode()));
-                continue;
-            }
-            UUID id = null;
-            for (LanguageRequirementView old : existing) {
-                if (!used.contains(old.id()) && language.language().equals(old.language()) && language.level().equals(old.level())) {
-                    id = old.id(); break;
+            JobConditionParser.Languages read = v.verified()
+                    ? JobConditionParser.languages(c.text(), c.quote())
+                    : new JobConditionParser.Languages(List.of(), "UNVERIFIED_QUOTE");
+            // The model may repeat one quote once per language, so rows and suggestions are kept unique.
+            for (JobConditionParser.Language language : read.languages()) {
+                if (!added.add(language)) continue;
+                UUID id = null;
+                for (LanguageRequirementView old : existing) {
+                    if (!used.contains(old.id()) && language.language().equals(old.language())
+                            && language.level().equals(old.level())) {
+                        id = old.id(); break;
+                    }
                 }
+                if (id == null) id = UUID.randomUUID(); else used.add(id);
+                result.add(new LanguageRequirementView(id, language.language(), language.level(), c.quote(), "extracted"));
+                reviews.add(accepted("languageRequirements", id, c.quote(), v));
+                accepted[0]++;
             }
-            if (id == null) id = UUID.randomUUID(); else used.add(id);
-            result.add(new LanguageRequirementView(id, language.language(), language.level(), c.quote(), "extracted"));
-            reviews.add(accepted("languageRequirements", id, c.quote(), v));
-            accepted[0]++;
+            if (read.unresolvedReason() != null && suggested.add(String.valueOf(c.quote()))) {
+                reviews.add(reviewOnly("languageRequirements", conditionProposal(c), c.quote(), raw,
+                        read.unresolvedReason()));
+            }
         }
         return List.copyOf(result);
     }
@@ -376,7 +429,8 @@ final class JobExtractionMerge {
             UUID id = null;
             for (GraduationConditionView old : existing) {
                 if (!used.contains(old.id()) && g.windowKind().equals(old.windowKind())
-                        && Objects.equals(g.cohortYear(), old.cohortYear()) && Objects.equals(g.relativeMonths(), old.relativeMonths())) {
+                        && Objects.equals(g.cohortYear(), old.cohortYear()) && Objects.equals(g.relativeMonths(), old.relativeMonths())
+                        && Objects.equals(g.dateFrom(), old.dateFrom()) && Objects.equals(g.dateTo(), old.dateTo())) {
                     id = old.id(); break;
                 }
             }
@@ -463,7 +517,8 @@ final class JobExtractionMerge {
 
     private static JobReviewView reviewOnly(String field, Object proposal, String quote, String raw, String reason) {
         SourceQuoteVerifier.Verification v = SourceQuoteVerifier.verify(raw, quote);
-        return new JobReviewView(field, "extracted", "needs_review", v.status(), v.quote(), null,
+        SourceSpanView span = v.verified() ? new SourceSpanView(v.span().start(), v.span().end()) : null;
+        return new JobReviewView(field, "extracted", "needs_review", v.status(), v.quote(), span,
                 reason, null, proposal);
     }
 

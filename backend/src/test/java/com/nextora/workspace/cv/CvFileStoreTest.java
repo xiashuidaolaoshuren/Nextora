@@ -15,6 +15,54 @@ class CvFileStoreTest {
     @TempDir Path root;
 
     @Test
+    void ownerSweepRemovesEveryEpochPartialAndOrphanWithoutTouchingAnotherOwner() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        var store = new CvFileStore(root);
+        try (var first = store.stage(owner, 2, store.newKey(), new ByteArrayInputStream(new byte[]{7}))) {
+            first.place();
+        }
+        try (var old = store.stage(owner, 1, store.newKey(), new ByteArrayInputStream(new byte[]{8}))) {
+            old.place();
+        }
+        Path oldDir = root.resolve(owner.toString()).resolve("1");
+        Files.writeString(oldDir.resolve("upload-interrupted.part"), "partial");
+        Files.write(oldDir.resolve(UUID.randomUUID() + ".cv"), new byte[]{9});
+        Path foreign;
+        try (var kept = store.stage(other, 1, store.newKey(), new ByteArrayInputStream(new byte[]{10}))) {
+            kept.place();
+            foreign = store.original(other, 1, store.newKey());
+        }
+        Path foreignDir = Files.createDirectories(root.resolve(other.toString()).resolve("1"));
+        foreign = foreignDir.resolve(UUID.randomUUID() + ".cv");
+        Files.write(foreign, new byte[]{11});
+
+        assertThat(store.sweepOwner(owner)).isTrue();
+        assertThat(root.resolve(owner.toString())).doesNotExist();
+        assertThat(foreign).exists();
+        assertThat(store.sweepOwner(owner)).isTrue();
+    }
+
+    @Test
+    void ownerSweepNeverFollowsALinkOutOfItsNamespace() throws Exception {
+        UUID owner = UUID.randomUUID();
+        var store = new CvFileStore(root);
+        Path outside = Files.createDirectories(root.resolve("outside"));
+        Path sentinel = outside.resolve("keep.cv");
+        Files.writeString(sentinel, "foreign content");
+        Path ownerDir = Files.createDirectories(root.resolve(owner.toString()));
+        try {
+            Files.createSymbolicLink(ownerDir.resolve("link"), outside);
+        } catch (UnsupportedOperationException | java.io.IOException | SecurityException e) {
+            org.junit.jupiter.api.Assumptions.abort("Symbolic links are unavailable on this filesystem");
+        }
+        assertThat(store.sweepOwner(owner)).isTrue();
+        assertThat(ownerDir).doesNotExist();
+        assertThat(sentinel).exists();
+        assertThat(Files.readString(sentinel)).isEqualTo("foreign content");
+    }
+
+    @Test
     void storesIndependentImmutableCopiesInTheOwnersNamespace() throws Exception {
         UUID owner = UUID.randomUUID();
         UUID other = UUID.randomUUID();

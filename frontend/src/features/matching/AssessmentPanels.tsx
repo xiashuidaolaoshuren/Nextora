@@ -4,6 +4,8 @@ import { useT } from '../../i18n/useT'
 import { useQueryClient } from '@tanstack/react-query'
 import { type IntlShape, useIntl } from 'react-intl'
 import { formatDate } from '../common/dates'
+import { useJobPatch } from '../jobs/useJobPatch'
+import { UseSuggestionButton } from '../jobs/UseSuggestionButton'
 import { invalidateAssessments } from './assessmentQueries'
 import { FitPanel } from './FitPanel'
 import { InPlaceAnswer } from './InPlaceAnswer'
@@ -87,7 +89,7 @@ export function AssessmentPanels({ job }: { job: Job }) {
         </div>
         <ul className="elig-list">
           {vm.eligibility.map((row) => (
-            <EligibilityItem key={row.key} row={row} />
+            <EligibilityItem key={row.key} row={row} jobId={job.id} />
           ))}
         </ul>
       </section>
@@ -107,16 +109,20 @@ export function AssessmentPanels({ job }: { job: Job }) {
   )
 }
 
-function EligibilityItem({ row }: { row: EligibilityRowVm }) {
+function EligibilityItem({ row, jobId }: { row: EligibilityRowVm; jobId: string }) {
   const t = useT()
   const intl = useIntl()
+  const patch = useJobPatch(jobId)
   const state = STATE_IDS[row.state]
+  const proposal = row.jobSays.kind === 'proposal' ? row.jobSays : null
   const jobSays =
     row.jobSays.kind === 'quote'
       ? `“${row.jobSays.text}”`
       : row.jobSays.kind === 'condition'
         ? conditionTextOf(row.jobSays.condition, t, intl)
-        : t('match.jobSays.notStated')
+        : row.jobSays.kind === 'proposal'
+          ? null
+          : t('match.jobSays.notStated')
   return (
     <li className="elig-item">
       <div className="elig-top">
@@ -131,13 +137,38 @@ function EligibilityItem({ row }: { row: EligibilityRowVm }) {
       <div className="elig-grid">
         <div>
           <span className="mini-label">{t('match.jobSays.label')}</span>
-          <span className="profile-val">{jobSays}</span>
+          {proposal ? (
+            <span className="profile-val od-cluster">
+              <span>{t('match.jobSays.proposal')}</span>
+              <span>
+                {t(
+                  proposal.quoteStatus === 'verified'
+                    ? 'match.jobSays.proposalVerified'
+                    : 'match.jobSays.proposalUnverified',
+                )}
+              </span>
+              {proposal.text ? <span>{t('job.review.quoted', { quote: proposal.text })}</span> : null}
+              <UseSuggestionButton reviewId={proposal.reviewId} text={proposal.text} />
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={patch.isPending}
+                aria-label={t('job.review.dismissAria', { text: proposal.text })}
+                onClick={() => patch.mutate({ dismissReviewIds: [proposal.reviewId] })}
+              >
+                {t('job.review.dismiss')}
+              </button>
+            </span>
+          ) : (
+            <span className="profile-val">{jobSays}</span>
+          )}
         </div>
         <div>
           <span className="mini-label">{t('match.profileSays.label')}</span>
           <span className="profile-val">{profileTextOf(row, t, intl)}</span>
         </div>
       </div>
+      {row.state === 'unknown' ? <p className="muted small">{t('match.unknown.guess')}</p> : null}
       {row.reference ? <ReferenceLine reference={row.reference} /> : null}
       {row.answer ? <InPlaceAnswer answer={row.answer} /> : null}
     </li>
@@ -206,6 +237,10 @@ const DEGREE_IDS = {
 } as const satisfies Record<DegreeLevel, MessageId>
 
 function profileTextOf(row: EligibilityRowVm, t: ReturnType<typeof useT>, intl: IntlShape): string {
+  // A suggestion is not a condition yet, so there is nothing to compare the profile with.
+  if (row.jobSays.kind === 'proposal') {
+    return t('match.profile.notCompared')
+  }
   const says = row.profileSays
   if (says.kind === 'workPermission') {
     return t(WORK_PERMISSION_IDS[says.value as keyof typeof WORK_PERMISSION_IDS])

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deadlineHint, formatDate, formatTimestamp, todayInHongKong } from './dates'
+import { deadlineHint, formatDate, formatPartialDate, formatTimestamp, todayInHongKong } from './dates'
 
 describe('deadlineHint', () => {
   const today = '2026-11-20'
@@ -36,5 +36,17 @@ describe('date formatting', () => {
   it('formats a date in the active locale rather than always in English', () => {
     expect(formatDate('2026-11-20', 'zh-HK')).toContain('11月')
     expect(formatTimestamp('2026-11-20T15:59:00Z', 'zh-HK')).toContain('11月')
+  })
+
+  it('formats a partial evidence date at the precision it was given', () => {
+    expect(formatPartialDate('2025-06-30', 'en-HK')).toBe('30 Jun 2025')
+    expect(formatPartialDate('2025-06', 'en-HK')).toBe('Jun 2025')
+    expect(formatPartialDate('2025', 'en-HK')).toBe('2025')
+  })
+
+  it('leaves an unrecognised evidence date unchanged without throwing', () => {
+    expect(formatPartialDate('', 'en-HK')).toBe('')
+    expect(formatPartialDate('not-a-date', 'en-HK')).toBe('not-a-date')
+    expect(formatPartialDate('2025-13', 'en-HK')).toBe('2025-13')
   })
 })

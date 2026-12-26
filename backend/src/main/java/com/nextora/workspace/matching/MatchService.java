@@ -60,9 +60,18 @@ public class MatchService {
             return new Snapshot(job, profile, evidenceFitService.view(job, presence), clock.instant());
         });
 
-        LocalDate assessmentDate = snapshot.assessedAt().atZone(HK_ZONE).toLocalDate();
-        Job job = snapshot.job();
-        Profile profile = snapshot.profile();
+        return project(snapshot.job(), snapshot.profile(), snapshot.fit(), snapshot.assessedAt());
+    }
+
+    /** Build a match from an already captured export snapshot, using the same injected instant. */
+    public MatchView forExport(
+            Job job, Profile profile, EvidenceService.ConfirmedPresence presence, Instant assessedAt) {
+        FitView fit = evidenceFitService.view(job, presence);
+        return project(job, profile, fit, assessedAt);
+    }
+
+    private MatchView project(Job job, Profile profile, FitView fit, Instant assessedAt) {
+        LocalDate assessmentDate = assessedAt.atZone(HK_ZONE).toLocalDate();
         List<EligibilityCheckView> eligibility = evaluate(
                 job.id(),
                 job.workRightsRestrictions(),
@@ -85,11 +94,11 @@ public class MatchService {
         return new MatchView(
                 job.id(),
                 RULES_VERSION,
-                snapshot.assessedAt(),
+                assessedAt,
                 assessmentDate,
                 eligibility,
                 preferences,
-                snapshot.fit());
+                fit);
     }
 
     public List<JobListEntry> listJobs() {

@@ -10,6 +10,7 @@ export type EligibilityState = 'pass' | 'conflict' | 'unknown'
 
 export type JobSays =
   | { kind: 'quote'; text: string }
+  | { kind: 'proposal'; text: string; quoteStatus: string; reviewId: string }
   | { kind: 'condition'; condition: ConditionSummary }
   | { kind: 'notStated' }
 
@@ -327,6 +328,12 @@ function jobSaysOf(check: EligibilityCheck, job: Job): JobSays {
     // The condition exists but was entered without a quote: describe it, never call it not stated.
     if (cond) {
       return { kind: 'condition', condition: summaryOf(check, job, cond.id) }
+    }
+    const review = (job.reviews ?? []).find((item) => item.itemId === check.conditionId)
+    if (review) {
+      const proposal = review.proposal as { text?: unknown } | null | undefined
+      const text = review.quote ?? (typeof proposal?.text === 'string' ? proposal.text : '')
+      return { kind: 'proposal', text, quoteStatus: review.quoteStatus, reviewId: review.itemId ?? check.conditionId }
     }
   }
   return { kind: 'notStated' }

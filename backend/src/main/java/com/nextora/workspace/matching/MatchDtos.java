@@ -11,7 +11,7 @@ public final class MatchDtos {
 
     private MatchDtos() {}
 
-    public static final String RULES_VERSION = "v2";
+    public static final String RULES_VERSION = "v4";
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record EvidenceFitRefreshResult(UUID callId, String disposition, boolean replayed, FitView fit) {}

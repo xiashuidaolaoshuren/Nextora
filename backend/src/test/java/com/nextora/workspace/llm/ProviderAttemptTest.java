@@ -29,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(ProviderAttemptTest.FakeProvider.class)
 @TestPropertySource(properties = {
         "ANTHROPIC_API_KEY=test-key",
-        "ANTHROPIC_MODEL=claude-opus-5-5"
+        "ANTHROPIC_MODEL=claude-opus-5-5",
+        "nextora.workspace.purge-scheduler=false"
 })
 class ProviderAttemptTest {
 
@@ -311,6 +312,51 @@ class ProviderAttemptTest {
                     .param("id", action).query(Long.class).single()).isZero();
         } finally {
             providerHook.set(null);
+        }
+    }
+
+    @Test
+    void pendingPurgeTurnsLateSuccessIntoATerminalDiscard() throws Exception {
+        UUID target = UUID.randomUUID();
+        UUID action = UUID.randomUUID();
+        var grant = issue(target, action);
+        int before = providerCalls.get();
+        providerHook.set(() -> jdbc.sql("UPDATE workspace_state SET purge_pending = TRUE").update());
+        try {
+            var result = gateway.extractJob(new TaskAction(target, action, grant.token(), grant.sessionId()),
+                    () -> admitted(new ExtractionSource("sanitized posting")),
+                    draft -> { throw new AssertionError("pending purge published provider output"); });
+            assertThat(result).isEqualTo(new TaskResult(null, "discarded", false));
+            assertThat(providerCalls).hasValue(before + 1);
+            assertThat(jdbc.sql("""
+                            SELECT count(*) FROM llm_call_log
+                            WHERE llm_action_id=(SELECT id FROM llm_action WHERE action_id=:id)
+                            """).param("id", action).query(Long.class).single()).isEqualTo(1);
+        } finally {
+            providerHook.set(null);
+            jdbc.sql("UPDATE workspace_state SET purge_pending = FALSE").update();
+        }
+    }
+
+    @Test
+    void pendingPurgeTurnsLateFailureIntoATerminalDiscardWithoutRetry() throws Exception {
+        UUID target = UUID.randomUUID();
+        UUID action = UUID.randomUUID();
+        var grant = issue(target, action);
+        int before = providerCalls.get();
+        providerHook.set(() -> {
+            jdbc.sql("UPDATE workspace_state SET purge_pending = TRUE").update();
+            throw new TaskProvider.Failure(TaskProvider.ErrorKind.TRANSIENT_HTTP);
+        });
+        try {
+            var result = gateway.extractJob(new TaskAction(target, action, grant.token(), grant.sessionId()),
+                    () -> admitted(new ExtractionSource("sanitized posting")),
+                    draft -> { throw new AssertionError("pending purge published provider output"); });
+            assertThat(result).isEqualTo(new TaskResult(null, "discarded", false));
+            assertThat(providerCalls).hasValue(before + 1);
+        } finally {
+            providerHook.set(null);
+            jdbc.sql("UPDATE workspace_state SET purge_pending = FALSE").update();
         }
     }
 

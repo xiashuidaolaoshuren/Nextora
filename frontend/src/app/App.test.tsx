@@ -1,23 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '../i18n/catalogs/en.json'
+import { installMockApi, type MockApi } from '../test/mockApi'
 import { App } from './App'
 
-function stubWorkspace() {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          storage: 'local',
-          model: { available: false },
-          disclosureVersion: 1,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    ),
-  )
-}
+let api: MockApi
 
 function renderAt(path: string) {
   window.history.pushState({}, '', path)
@@ -26,7 +13,16 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   window.localStorage.clear()
-  stubWorkspace()
+  api = installMockApi()
+  api.on('GET', '/workspace', () => ({
+    body: { storage: 'local', model: { available: false }, disclosureVersion: 1 },
+  }))
+  api.on('GET', '/workspace/delete-all', () => ({ body: { state: 'ready', generation: '0' } }))
+  api.on('GET', '/jobs', () => ({ body: [] }))
+  api.on('GET', '/applications', () => ({ body: [] }))
+  api.on('GET', '/evidence', () => ({ body: [] }))
+  api.on('GET', '/cv-versions', () => ({ body: [] }))
+  api.on('GET', '/profile', () => ({ status: 500, body: { status: 500 } }))
 })
 
 afterEach(() => {
@@ -71,6 +67,16 @@ describe('document title and language', () => {
   })
 })
 
+describe('settings route', () => {
+  it('shows the Settings page and marks its footer link current', async () => {
+    renderAt('/settings')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+    const footer = screen.getByRole('link', { name: 'Settings' })
+    expect(footer).toHaveAttribute('href', '/settings')
+    expect(footer).toHaveAttribute('aria-current', 'page')
+  })
+})
+
 describe('focus after dismissing the disclosure', () => {
   it('moves focus to the page area', async () => {
     renderAt('/')
@@ -82,6 +88,7 @@ describe('focus after dismissing the disclosure', () => {
 describe('App navigation', () => {
   it('groups Workflow and Your records links, with Jobs current at the root', async () => {
     renderAt('/')
+    await screen.findByRole('heading', { level: 1, name: en['jobs.title'] })
     const nav = screen.getByRole('navigation', { name: en['shell.nav.mainLabel'] })
     expect(within(nav).getByText(en['shell.nav.groupWorkflow'])).toBeInTheDocument()
     expect(within(nav).getByText(en['shell.nav.groupRecords'])).toBeInTheDocument()
@@ -105,6 +112,7 @@ describe('App navigation', () => {
 
   it('marks the current page when arriving on another route', async () => {
     renderAt('/evidence')
+    await screen.findByRole('heading', { level: 1, name: en['evidence.title'] })
     const nav = screen.getByRole('navigation', { name: en['shell.nav.mainLabel'] })
     expect(within(nav).getByRole('link', { name: en['shell.nav.evidence'] })).toHaveAttribute(
       'aria-current',

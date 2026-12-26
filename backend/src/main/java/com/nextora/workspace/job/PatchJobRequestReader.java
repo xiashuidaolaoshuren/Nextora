@@ -22,6 +22,7 @@ final class PatchJobRequestReader {
                     JsonOptional.absent(),
                     JsonOptional.absent(),
                     JsonOptional.absent(),
+                    JsonOptional.absent(),
                     JsonOptional.absent());
         }
         JsonNode root = mapper.readTree(body);
@@ -31,7 +32,36 @@ final class PatchJobRequestReader {
         JsonOptional<List<CreateJobRequest.GraduationConditionInput>> gradConditions = readGraduationConditions(root.get("graduationConditions"));
         JsonOptional<List<CreateJobRequest.ExperienceCapInput>> expCaps = readExperienceCaps(root.get("experienceCaps"));
         JsonOptional<List<PatchJobRequest.PatchJobRequirementInput>> reqs = readRequirements(root.get("requirements"));
-        return new PatchJobRequest(fields, langs, workRights, gradConditions, expCaps, reqs);
+        JsonOptional<List<UUID>> dismiss = readDismissReviewIds(root.get("dismissReviewIds"));
+        return new PatchJobRequest(fields, langs, workRights, gradConditions, expCaps, reqs, dismiss);
+    }
+
+    private static JsonOptional<List<UUID>> readDismissReviewIds(JsonNode node) {
+        if (node == null || node.isMissingNode()) {
+            return JsonOptional.absent();
+        }
+        if (node.isNull()) {
+            return JsonOptional.ofNull();
+        }
+        if (!node.isArray()) {
+            throw new ValidationFailure(List.of(new FieldError("dismissReviewIds", "INVALID_TYPE")));
+        }
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < node.size(); i++) {
+            JsonNode item = node.get(i);
+            if (!item.isString()) {
+                throw new ValidationFailure(List.of(new FieldError("dismissReviewIds[" + i + "]", "INVALID_TYPE")));
+            }
+            String value = item.asString();
+            try {
+                UUID id = UUID.fromString(value);
+                if (!id.toString().equalsIgnoreCase(value)) throw new IllegalArgumentException();
+                ids.add(id);
+            } catch (IllegalArgumentException e) {
+                throw new ValidationFailure(List.of(new FieldError("dismissReviewIds[" + i + "]", "INVALID_UUID")));
+            }
+        }
+        return JsonOptional.of(ids);
     }
 
     private static JsonOptional<PatchJobFields> readFields(JsonNode node) {

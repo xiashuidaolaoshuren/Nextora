@@ -11,7 +11,8 @@ public record PatchJobRequest(
         JsonOptional<List<CreateJobRequest.WorkRightsRestrictionInput>> workRightsRestrictions,
         JsonOptional<List<CreateJobRequest.GraduationConditionInput>> graduationConditions,
         JsonOptional<List<CreateJobRequest.ExperienceCapInput>> experienceCaps,
-        JsonOptional<List<PatchJobRequirementInput>> requirements) {
+        JsonOptional<List<PatchJobRequirementInput>> requirements,
+        JsonOptional<List<UUID>> dismissReviewIds) {
 
     public record PatchJobRequirementInput(UUID id, String text, String priority) {}
 
@@ -22,5 +23,6 @@ public record PatchJobRequest(
         if (graduationConditions == null) graduationConditions = JsonOptional.absent();
         if (experienceCaps == null) experienceCaps = JsonOptional.absent();
         if (requirements == null) requirements = JsonOptional.absent();
+        if (dismissReviewIds == null) dismissReviewIds = JsonOptional.absent();
     }
 }

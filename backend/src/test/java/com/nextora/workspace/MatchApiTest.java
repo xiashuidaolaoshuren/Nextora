@@ -75,7 +75,7 @@ class MatchApiTest {
 
         JsonNode match = objectMapper.readTree(response.getBody());
         assertThat(match.get("jobId").asString()).isEqualTo(jobId.toString());
-        assertThat(match.get("rulesVersion").asString()).isEqualTo("v2");
+        assertThat(match.get("rulesVersion").asString()).isEqualTo("v4");
         assertThat(match.hasNonNull("assessedAt")).isTrue();
         assertThat(match.hasNonNull("assessmentDate")).isTrue();
 
@@ -91,6 +91,47 @@ class MatchApiTest {
             assertThat(row.get("status").asString()).isEqualTo("unknown");
             assertThat(row.get("reasonCode").asString()).isEqualTo("JOB_CONDITION_NOT_STATED");
         }
+    }
+
+    @Test
+    void combinedFutureSponsorshipProhibitionNeverPassesFromStartFactOrOldStartProjection() throws Exception {
+        client().patch().uri("/api/v1/profile").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"sponsorshipToStart\":false}")
+                .retrieve().toBodilessEntity();
+        String quote = "We do not sponsor work visas at present or in the future.";
+        UUID job = insertExtractedWorkRights(quote, "sponsorship_to_start");
+        JsonNode match = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + job + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        JsonNode row = match.get("eligibility").get(0);
+        assertThat(row.get("status").asString()).isEqualTo("unknown");
+        assertThat(row.get("reasonCode").asString()).isEqualTo("QUOTE_MISMATCHES_CONDITION");
+    }
+
+    @Test
+    void negatedPermissionAndClippedPermissionNeverConflictWithNoWorkPermission() throws Exception {
+        client().patch().uri("/api/v1/profile").contentType(MediaType.APPLICATION_JSON)
+                .body("{\"workPermission\":\"no\"}")
+                .retrieve().toBodilessEntity();
+        UUID negated = insertExtractedWorkRights(
+                "Applicants without the right to work in Hong Kong may also apply.", "work_permission");
+        UUID clipped = insertExtractedWorkRights("right to work in Hong Kong", "work_permission");
+        for (UUID job : List.of(negated, clipped)) {
+            JsonNode match = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + job + "/match")
+                    .retrieve().toEntity(String.class).getBody());
+            JsonNode row = match.get("eligibility").get(0);
+            assertThat(row.get("status").asString()).isEqualTo("unknown");
+            assertThat(row.get("reasonCode").asString()).isEqualTo("QUOTE_MISMATCHES_CONDITION");
+        }
+    }
+
+    private UUID insertExtractedWorkRights(String quote, String kind) {
+        UUID owner = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        UUID job = UUID.randomUUID();
+        jdbc.sql("INSERT INTO job (user_id,id,status,raw_text,sanitized_text,field_origins) VALUES (:u,:id,'needs_review',:q,:q,'{}'::jsonb)")
+                .param("u", owner).param("id", job).param("q", quote).update();
+        jdbc.sql("INSERT INTO job_work_rights_restriction (user_id,job_id,id,position,kind,quoted_sentence,origin) VALUES (:u,:j,:id,0,:k,:q,'extracted')")
+                .param("u", owner).param("j", job).param("id", UUID.randomUUID()).param("k", kind).param("q", quote).update();
+        return job;
     }
 
     @Test
@@ -167,7 +208,7 @@ class MatchApiTest {
         JsonNode summary = entry.get("eligibilitySummary");
         assertThat(summary.get("conflictCount").asInt()).isEqualTo(1);
         assertThat(summary.get("unknownCount").asInt()).isEqualTo(3);
-        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v2");
+        assertThat(summary.get("rulesVersion").asString()).isEqualTo("v4");
         assertThat(summary.get("assessmentDate").asString()).isEqualTo("2026-12-01");
 
         // Edit Profile -> list reflects immediately
@@ -367,6 +408,112 @@ class MatchApiTest {
         JsonNode entry = null;
         for (JsonNode item : list) if (jobId.toString().equals(item.get("id").asString())) entry = item;
         assertThat(entry.get("eligibilitySummary").get("unknownCount").asInt()).isEqualTo(4);
+    }
+
+    @Test
+    void editingConditionListPreservesPendingSuggestionsAndExplicitDismissRemovesOnlyTargetedItem() throws Exception {
+        String raw = "Applicants must hold a valid HKID.\nRecent graduates welcome.";
+        UUID jobId = UUID.fromString(objectMapper.readTree(client().post().uri("/api/v1/jobs")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(objectMapper.writeValueAsString(java.util.Map.of("rawText", raw)))
+                        .retrieve().toEntity(String.class).getBody()).get("job").get("id").asString());
+        String id1 = "44444444-4444-4444-8444-444444444444";
+        String id2 = "55555555-5555-4555-8555-555555555555";
+        String other = "77777777-7777-4777-8777-777777777777";
+        String reviews = "["
+                + "{\"field\":\"workRightsRestrictions\",\"origin\":\"extracted\",\"reviewState\":\"needs_review\","
+                + "\"quoteStatus\":\"verified\",\"quote\":\"Applicants must hold a valid HKID.\","
+                + "\"reasonCode\":\"QUOTE_MISMATCHES_CONDITION\",\"itemId\":\"" + id1 + "\","
+                + "\"proposal\":{\"kind\":\"work_rights\",\"text\":\"Work permission\"}},"
+                + "{\"field\":\"workRightsRestrictions\",\"origin\":\"extracted\",\"reviewState\":\"needs_review\","
+                + "\"quoteStatus\":\"verified\",\"quote\":\"Recent graduates welcome.\","
+                + "\"reasonCode\":\"QUOTE_MISMATCHES_CONDITION\",\"itemId\":\"" + id2 + "\","
+                + "\"proposal\":{\"kind\":\"work_rights\",\"text\":\"Work permission\"}},"
+                + "{\"field\":\"workRightsRestrictions\",\"origin\":\"extracted\",\"reviewState\":\"accepted\","
+                + "\"quoteStatus\":\"verified\",\"quote\":\"Applicants must hold a valid HKID.\","
+                + "\"itemId\":\"66666666-6666-4666-8666-666666666666\"},"
+                + "{\"field\":\"workRightsRestrictions\",\"origin\":\"extracted\",\"reviewState\":\"needs_review\","
+                + "\"quoteStatus\":\"none\",\"reasonCode\":\"LEGACY_AMBIGUOUS\","
+                + "\"proposal\":[{\"kind\":\"work_rights\",\"text\":\"Legacy\"}]},"
+                + "{\"field\":\"languageRequirements\",\"origin\":\"extracted\",\"reviewState\":\"needs_review\","
+                + "\"quoteStatus\":\"verified\",\"quote\":\"Recent graduates welcome.\","
+                + "\"reasonCode\":\"QUOTE_MISMATCHES_CONDITION\",\"itemId\":\"" + other + "\","
+                + "\"proposal\":{\"kind\":\"language\",\"text\":\"Fluent English\"}}"
+                + "]";
+        jdbc.sql("UPDATE job SET extraction_reviews=CAST(:r AS jsonb) WHERE id=:id")
+                .param("r", reviews).param("id", jobId).update();
+
+        JsonNode afterPatch = objectMapper.readTree(client().patch().uri("/api/v1/jobs/" + jobId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"workRightsRestrictions\":[{\"kind\":\"work_permission\"}]}")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(afterPatch.get("workRightsRestrictions")).hasSize(1);
+        assertThat(reviewKeys(afterPatch)).containsExactlyInAnyOrder(
+                "workRightsRestrictions:needs_review:" + id1,
+                "workRightsRestrictions:needs_review:" + id2,
+                "languageRequirements:needs_review:" + other);
+
+        JsonNode matchBefore = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(conditionIds(matchBefore)).contains(id1, id2, other);
+
+        JsonNode afterDismiss = objectMapper.readTree(client().patch().uri("/api/v1/jobs/" + jobId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"dismissReviewIds\":[\"" + id1 + "\"]}")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(reviewKeys(afterDismiss)).containsExactlyInAnyOrder(
+                "workRightsRestrictions:needs_review:" + id2,
+                "languageRequirements:needs_review:" + other);
+        JsonNode matchAfter = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + jobId + "/match")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(conditionIds(matchAfter)).contains(id2, other).doesNotContain(id1);
+
+        JsonNode repeated = objectMapper.readTree(client().patch().uri("/api/v1/jobs/" + jobId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"dismissReviewIds\":[\"" + id1 + "\",\"99999999-9999-4999-8999-999999999999\"]}")
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(reviewKeys(repeated)).containsExactlyInAnyOrder(
+                "workRightsRestrictions:needs_review:" + id2,
+                "languageRequirements:needs_review:" + other);
+
+        assertThatThrownBy(() -> client().patch().uri("/api/v1/jobs/" + jobId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"dismissReviewIds\":[\"not-a-uuid\"]}")
+                .retrieve().toEntity(String.class))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> {
+                    var r = (RestClientResponseException) ex;
+                    assertThat(r.getStatusCode().value()).isEqualTo(400);
+                    assertThat(r.getResponseBodyAsString()).contains("VALIDATION_FAILED").contains("dismissReviewIds[0]");
+                });
+        assertThatThrownBy(() -> client().patch().uri("/api/v1/jobs/" + jobId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"dismissReviewIds\":\"not-an-array\"}")
+                .retrieve().toEntity(String.class))
+                .isInstanceOf(RestClientResponseException.class)
+                .satisfies(ex -> assertThat(((RestClientResponseException) ex).getStatusCode().value()).isEqualTo(400));
+        JsonNode unchanged = objectMapper.readTree(client().get().uri("/api/v1/jobs/" + jobId)
+                .retrieve().toEntity(String.class).getBody());
+        assertThat(reviewKeys(unchanged)).containsExactlyInAnyOrder(
+                "workRightsRestrictions:needs_review:" + id2,
+                "languageRequirements:needs_review:" + other);
+    }
+
+    private static List<String> reviewKeys(JsonNode job) {
+        List<String> keys = new java.util.ArrayList<>();
+        for (JsonNode r : job.get("reviews")) {
+            keys.add(r.get("field").asString() + ":" + r.get("reviewState").asString() + ":"
+                    + (r.hasNonNull("itemId") ? r.get("itemId").asString() : "null"));
+        }
+        return keys;
+    }
+
+    private static List<String> conditionIds(JsonNode match) {
+        List<String> ids = new java.util.ArrayList<>();
+        for (JsonNode row : match.get("eligibility")) {
+            if (row.hasNonNull("conditionId")) ids.add(row.get("conditionId").asString());
+        }
+        return ids;
     }
 
     @Test

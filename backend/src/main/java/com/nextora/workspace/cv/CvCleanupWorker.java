@@ -1,6 +1,7 @@
 package com.nextora.workspace.cv;
 
 import com.nextora.workspace.common.CurrentUser;
+import com.nextora.workspace.common.OwnerWorkGate;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -24,13 +25,16 @@ class CvCleanupWorker {
     private final CvRepository repository;
     private final CvDeletionService deletion;
     private final CvService cvs;
+    private final OwnerWorkGate gate;
     private UUID cursor;
 
-    CvCleanupWorker(CurrentUser currentUser, CvRepository repository, CvDeletionService deletion, CvService cvs) {
+    CvCleanupWorker(CurrentUser currentUser, CvRepository repository, CvDeletionService deletion, CvService cvs,
+                    OwnerWorkGate gate) {
         this.currentUser = currentUser;
         this.repository = repository;
         this.deletion = deletion;
         this.cvs = cvs;
+        this.gate = gate;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -52,6 +56,11 @@ class CvCleanupWorker {
     }
 
     void scan() {
+        try {
+            if (gate.state().purgePending()) return;
+        } catch (RuntimeException e) {
+            return;
+        }
         try {
             cvs.retryParserCleanup();
         } catch (RuntimeException e) {

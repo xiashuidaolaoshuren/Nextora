@@ -51,6 +51,27 @@ export function formatDate(isoDate: string, locale: string): string {
   }).format(new Date(`${isoDate}T00:00:00Z`))
 }
 
+// Evidence dates may be a year, a year and month, or a full date. Unknown shapes are shown unchanged.
+export function formatPartialDate(value: string, locale: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const parsed = new Date(`${value}T00:00:00Z`)
+    if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value) {
+      return formatDate(value, locale)
+    }
+    return value
+  }
+  if (/^\d{4}-\d{2}$/.test(value)) {
+    const month = Number(value.slice(5))
+    if (month < 1 || month > 12) {
+      return value
+    }
+    return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: 'short', year: 'numeric' }).format(
+      new Date(`${value}-01T00:00:00Z`),
+    )
+  }
+  return value
+}
+
 // An instant in the active locale, shown in Hong Kong time.
 export function formatTimestamp(isoInstant: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, {

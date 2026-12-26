@@ -18,7 +18,7 @@ import java.util.concurrent.Semaphore;
 
 /** Cap in-memory multipart requests before Spring resolves the parts. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
 class CvUploadAdmission extends OncePerRequestFilter {
     private final Semaphore slots = new Semaphore(2);
     private final HandlerExceptionResolver problems;

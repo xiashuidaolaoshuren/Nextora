@@ -86,6 +86,45 @@ describe('Evidence library', () => {
   })
 })
 
+describe('evidence metadata on cards', () => {
+  it('shows organization and dates on a suggestion before editing', async () => {
+    mountWith([{ ...suggested, organization: 'Lantau Retail', startDate: '2025-06', endDate: '2025-08' }])
+
+    expect(await screen.findByText('Lantau Retail · Jun 2025 – Aug 2025')).toBeInTheDocument()
+  })
+
+  it('shows whichever of organization, start date and end date is present', async () => {
+    const base = { ...suggested, status: 'confirmed' }
+    mountWith([
+      { ...base, id: '00000000-0000-0000-0000-000000000011', title: 'Org only', organization: 'Lantau Retail' },
+      { ...base, id: '00000000-0000-0000-0000-000000000012', title: 'Start only', startDate: '2024' },
+      { ...base, id: '00000000-0000-0000-0000-000000000013', title: 'End only', endDate: '2025-06-30' },
+      { ...base, id: '00000000-0000-0000-0000-000000000014', title: 'No metadata' },
+    ])
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmed (4)' }))
+    expect(await screen.findByText('Lantau Retail')).toBeInTheDocument()
+    expect(screen.getByText('From 2024')).toBeInTheDocument()
+    expect(screen.getByText('Until 30 Jun 2025')).toBeInTheDocument()
+    const card = screen.getByRole('heading', { name: 'No metadata' }).closest('.ev-card') as HTMLElement
+    expect(card.querySelector('.ev-meta')).toBeNull()
+  })
+
+  it('shows metadata on the evidence detail card too', async () => {
+    const itemId = '00000000-0000-0000-0000-0000000000b1'
+    const api = installMockApi()
+    api.on('GET', '/cv-versions', () => ({ body: [] }))
+    api.on('GET', `/evidence/${itemId}`, () => ({
+      body: { ...suggested, id: itemId, title: 'Detail card', organization: 'Lantau Retail', startDate: '2025-01', endDate: '2025-03' },
+    }))
+
+    renderAt(<EvidencePage />, { path: `/evidence/${itemId}`, routePattern: '/evidence/*' })
+
+    expect(await screen.findByRole('heading', { name: 'Detail card' })).toBeInTheDocument()
+    expect(screen.getByText('Lantau Retail · Jan 2025 – Mar 2025')).toBeInTheDocument()
+  })
+})
+
 describe('reviewing a suggestion', () => {
   it('confirms and rejects a suggestion with the matching review decision', async () => {
     const api = mountWith([suggested])
